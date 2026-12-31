@@ -17,9 +17,12 @@ var _dragging: bool = false
 
 
 func _ready() -> void:
+	# Rig follows in _process, so engine interpolation would smooth it twice and jitter.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_to_group("camera_rig")
 	_camera.current = true
 	_apply_rig()
+	reset_physics_interpolation()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -51,6 +54,24 @@ func _process(delta: float) -> void:
 
 func get_flat_basis() -> Basis:
 	return Basis(Vector3.UP, _yaw)
+
+
+func get_flat_forward() -> Vector3:
+	var forward := -_camera.global_transform.basis.z
+	forward.y = 0.0
+	if forward.length() < 0.001:
+		forward = -global_transform.basis.z
+		forward.y = 0.0
+	return forward.normalized()
+
+
+func get_flat_right() -> Vector3:
+	var right := _camera.global_transform.basis.x
+	right.y = 0.0
+	if right.length() < 0.001:
+		right = global_transform.basis.x
+		right.y = 0.0
+	return right.normalized()
 
 
 func _apply_rig() -> void:

@@ -17,7 +17,10 @@ func _ready() -> void:
 	%WarriorButton.pressed.connect(func() -> void: GameManager.cheat_set_class("warrior"))
 	%RogueButton.pressed.connect(func() -> void: GameManager.cheat_set_class("rogue"))
 	%ArcherButton.pressed.connect(func() -> void: GameManager.cheat_set_class("archer"))
+	%DebugDirsButton.pressed.connect(func() -> void: GameManager.toggle_debug_dirs())
+	GameManager.debug_dirs_changed.connect(_on_debug_dirs_changed)
 	_refresh_god_button()
+	_refresh_debug_dirs_button()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -39,6 +42,14 @@ func _toggle_god() -> void:
 
 func _refresh_god_button() -> void:
 	%GodButton.text = "Бессмертие: вкл" if GameManager.god_mode else "Бессмертие: выкл"
+
+
+func _on_debug_dirs_changed(_enabled: bool) -> void:
+	_refresh_debug_dirs_button()
+
+
+func _refresh_debug_dirs_button() -> void:
+	%DebugDirsButton.text = "Стрелки направления: вкл" if GameManager.debug_dirs_visible else "Стрелки направления: выкл"
 
 
 func _spawn_enemy() -> void:

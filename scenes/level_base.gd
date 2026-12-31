@@ -42,6 +42,8 @@ func _spawn_player_and_camera() -> void:
 	add_child(camera)
 	camera.set("target_path", NodePath("../Player"))
 	camera.global_position = player.global_position
+	player.reset_physics_interpolation()
+	camera.reset_physics_interpolation()
 
 
 func _spawn_ui() -> void:

@@ -9,6 +9,7 @@ signal class_changed(class_id: String)
 signal player_died
 signal skill_changed(skill_name: String, cooldown_left: float)
 signal notice_changed(text: String)
+signal debug_dirs_changed(enabled: bool)
 
 const VILLAGE_SCENE := "res://scenes/village.tscn"
 const DUNGEON_SCENE := "res://scenes/dungeon.tscn"
@@ -41,6 +42,7 @@ var blocking: bool = false
 var skill_name: String = "—"
 var skill_cooldown_left: float = 0.0
 var notice_text: String = ""
+var debug_dirs_visible: bool = OS.is_debug_build()
 
 
 func _ready() -> void:
@@ -115,6 +117,19 @@ func set_notice(text: String) -> void:
 func set_god_mode(value: bool) -> void:
 	god_mode = value
 	god_mode_changed.emit(god_mode)
+
+
+func toggle_debug_dirs() -> void:
+	if not OS.is_debug_build():
+		return
+	debug_dirs_visible = not debug_dirs_visible
+	debug_dirs_changed.emit(debug_dirs_visible)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if OS.is_debug_build() and event.is_action_pressed("debug_dirs"):
+		toggle_debug_dirs()
+		get_viewport().set_input_as_handled()
 
 
 func add_coins(amount: int) -> void:
@@ -288,6 +303,7 @@ func _ensure_input_map() -> void:
 	_add_key("pause", KEY_ESCAPE)
 	_add_key("cheat_menu", KEY_F1)
 	_add_key("cheat_menu", KEY_QUOTELEFT)
+	_add_key("debug_dirs", KEY_F3)
 
 
 func _add_key(action: String, keycode: Key) -> void:
