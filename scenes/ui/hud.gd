@@ -7,6 +7,7 @@ extends CanvasLayer
 @onready var _prompt: Label = %PromptLabel
 @onready var _god: Label = %GodLabel
 @onready var _notice: Label = %NoticeLabel
+@onready var _controls: Label = %ControlsLabel
 
 
 func _ready() -> void:
@@ -24,6 +25,7 @@ func _ready() -> void:
 	_on_prompt(GameManager.prompt_text)
 	_on_god(GameManager.god_mode)
 	_on_notice(GameManager.notice_text)
+	_controls.text = "WASD — ход   F — действие   Q/E — камера   ЛКМ — удар"
 
 
 func _on_health(current: int, maximum: int) -> void:

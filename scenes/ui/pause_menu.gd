@@ -3,6 +3,7 @@ extends CanvasLayer
 @onready var _panel: Control = $Panel
 @onready var _resume: Button = %ResumeButton
 @onready var _menu: Button = %MenuButton
+@onready var _auto_camera: Button = %AutoCameraButton
 
 
 func _ready() -> void:
@@ -10,6 +11,9 @@ func _ready() -> void:
 	_panel.visible = false
 	_resume.pressed.connect(_resume_game)
 	_menu.pressed.connect(_to_menu)
+	_auto_camera.pressed.connect(_toggle_auto_camera)
+	GameManager.auto_camera_changed.connect(_on_auto_camera_changed)
+	_refresh_auto_camera_button()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -36,3 +40,15 @@ func _resume_game() -> void:
 
 func _to_menu() -> void:
 	GameManager.go_to_menu()
+
+
+func _toggle_auto_camera() -> void:
+	GameManager.toggle_auto_camera()
+
+
+func _on_auto_camera_changed(_enabled: bool) -> void:
+	_refresh_auto_camera_button()
+
+
+func _refresh_auto_camera_button() -> void:
+	_auto_camera.text = "Автоповорот камеры: вкл" if GameManager.auto_camera_enabled else "Автоповорот камеры: выкл"

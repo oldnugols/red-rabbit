@@ -6,6 +6,11 @@ extends Node3D
 @export var max_distance: float = 16.0
 @export var rotate_speed: float = 1.8
 @export var mouse_sensitivity: float = 0.005
+@export var auto_rotate_rate: float = 1.35
+@export var auto_rotate_delay: float = 0.38
+@export var auto_rotate_deadzone_deg: float = 7.0
+@export var auto_rotate_manual_pause: float = 2.6
+@export var auto_rotate_max_speed: float = 1.15
 
 @onready var _pitch_pivot: Node3D = $PitchPivot
 @onready var _camera: Camera3D = $PitchPivot/Camera3D
@@ -14,6 +19,9 @@ var _yaw: float = deg_to_rad(45.0)
 var _pitch: float = deg_to_rad(-50.0)
 var _distance: float = 11.0
 var _dragging: bool = false
+var _manual_pause_left: float = 0.0
+var _move_time: float = 0.0
+var _manual_rotate_serial: int = 0
 
 
 func _ready() -> void:
@@ -36,6 +44,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_distance = clampf(_distance + 1.0, min_distance, max_distance)
 	elif event is InputEventMouseMotion and _dragging:
 		var motion := event as InputEventMouseMotion
+		if motion.screen_relative.length() > 0.0:
+			_note_manual_rotate()
 		_yaw -= motion.screen_relative.x * mouse_sensitivity
 		_pitch = clampf(_pitch - motion.screen_relative.y * mouse_sensitivity, deg_to_rad(-70.0), deg_to_rad(-25.0))
 
@@ -44,8 +54,13 @@ func _process(delta: float) -> void:
 	var target := get_node_or_null(target_path) as Node3D
 	if target == null:
 		return
+	_manual_pause_left = maxf(_manual_pause_left - delta, 0.0)
 	var turn := Input.get_axis("camera_left", "camera_right")
-	_yaw += turn * rotate_speed * delta
+	if absf(turn) > 0.001:
+		_note_manual_rotate()
+		_yaw += turn * rotate_speed * delta
+	else:
+		_apply_auto_rotate(delta, target)
 	var goal := target.get_global_transform_interpolated().origin
 	var weight := 1.0 - exp(-follow_rate * delta)
 	global_position = global_position.lerp(goal, weight)
@@ -72,6 +87,55 @@ func get_flat_right() -> Vector3:
 		right = global_transform.basis.x
 		right.y = 0.0
 	return right.normalized()
+
+
+func get_yaw() -> float:
+	return _yaw
+
+
+func get_manual_rotate_serial() -> int:
+	return _manual_rotate_serial
+
+
+func is_auto_rotate_enabled() -> bool:
+	return GameManager.auto_camera_enabled
+
+
+func _apply_auto_rotate(delta: float, target: Node3D) -> void:
+	if not GameManager.auto_camera_enabled or GameManager.ui_busy or GameManager.is_dead:
+		_move_time = 0.0
+		return
+	if _dragging or _manual_pause_left > 0.0:
+		_move_time = 0.0
+		return
+	var planar_speed := 0.0
+	if target is CharacterBody3D:
+		var body := target as CharacterBody3D
+		planar_speed = Vector3(body.velocity.x, 0.0, body.velocity.z).length()
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if planar_speed < 0.35 and input_dir.length() < 0.2:
+		_move_time = 0.0
+		return
+	_move_time += delta
+	if _move_time < auto_rotate_delay:
+		return
+	var target_yaw := target.rotation.y + PI
+	var error := wrapf(target_yaw - _yaw, -PI, PI)
+	if absf(error) <= deg_to_rad(auto_rotate_deadzone_deg):
+		return
+	var weight := 1.0 - exp(-auto_rotate_rate * delta)
+	var next_yaw := lerp_angle(_yaw, target_yaw, weight)
+	var step := wrapf(next_yaw - _yaw, -PI, PI)
+	var max_step := auto_rotate_max_speed * delta
+	if absf(step) > max_step:
+		step = signf(step) * max_step
+	_yaw += step
+
+
+func _note_manual_rotate() -> void:
+	_manual_pause_left = auto_rotate_manual_pause
+	_move_time = 0.0
+	_manual_rotate_serial += 1
 
 
 func _apply_rig() -> void:

@@ -20,18 +20,18 @@ func _ready() -> void:
 func prompt_text() -> String:
 	match role:
 		Role.BUILDER:
-			return "E — поговорить со строителем"
+			return "F — поговорить со строителем"
 		Role.DUNGEON:
 			if not GameManager.has_class():
 				return "Сначала получи татуировку у старейшины"
-			return "E — уйти в подземелье"
+			return "F — уйти в подземелье"
 		Role.EXIT:
-			return "E — вернуться в деревню"
+			return "F — вернуться в деревню"
 		Role.ELDER:
 			if GameManager.has_class():
 				return "Татуировка: %s" % GameManager.class_title()
-			return "E — выбрать класс у старейшины"
-	return "E — взаимодействие"
+			return "F — выбрать класс у старейшины"
+	return "F — взаимодействие"
 
 
 func interact(_player: Node) -> void:

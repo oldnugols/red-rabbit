@@ -10,6 +10,7 @@ signal player_died
 signal skill_changed(skill_name: String, cooldown_left: float)
 signal notice_changed(text: String)
 signal debug_dirs_changed(enabled: bool)
+signal auto_camera_changed(enabled: bool)
 
 const VILLAGE_SCENE := "res://scenes/village.tscn"
 const DUNGEON_SCENE := "res://scenes/dungeon.tscn"
@@ -43,6 +44,7 @@ var skill_name: String = "—"
 var skill_cooldown_left: float = 0.0
 var notice_text: String = ""
 var debug_dirs_visible: bool = OS.is_debug_build()
+var auto_camera_enabled: bool = true
 
 
 func _ready() -> void:
@@ -124,6 +126,15 @@ func toggle_debug_dirs() -> void:
 		return
 	debug_dirs_visible = not debug_dirs_visible
 	debug_dirs_changed.emit(debug_dirs_visible)
+
+
+func set_auto_camera_enabled(enabled: bool) -> void:
+	auto_camera_enabled = enabled
+	auto_camera_changed.emit(auto_camera_enabled)
+
+
+func toggle_auto_camera() -> void:
+	set_auto_camera_enabled(not auto_camera_enabled)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -291,12 +302,11 @@ func _ensure_input_map() -> void:
 	_add_key("move_back", KEY_S)
 	_add_key("move_left", KEY_A)
 	_add_key("move_right", KEY_D)
-	_add_key("interact", KEY_E)
-	_add_key("attack", KEY_F)
-	_add_mouse("attack", MOUSE_BUTTON_LEFT)
+	_bind_key_only("interact", KEY_F)
+	_bind_mouse_only("attack", MOUSE_BUTTON_LEFT)
 	_add_key("skill", KEY_SPACE)
-	_add_key("camera_left", KEY_Q)
-	_add_key("camera_right", KEY_R)
+	_bind_key_only("camera_left", KEY_Q)
+	_bind_key_only("camera_right", KEY_E)
 	_add_mouse("camera_drag", MOUSE_BUTTON_RIGHT)
 	_add_mouse("zoom_in", MOUSE_BUTTON_WHEEL_UP)
 	_add_mouse("zoom_out", MOUSE_BUTTON_WHEEL_DOWN)
@@ -304,6 +314,23 @@ func _ensure_input_map() -> void:
 	_add_key("cheat_menu", KEY_F1)
 	_add_key("cheat_menu", KEY_QUOTELEFT)
 	_add_key("debug_dirs", KEY_F3)
+
+
+func _bind_key_only(action: String, keycode: Key) -> void:
+	_reset_action(action)
+	_add_key(action, keycode)
+
+
+func _bind_mouse_only(action: String, button: MouseButton) -> void:
+	_reset_action(action)
+	_add_mouse(action, button)
+
+
+func _reset_action(action: String) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	else:
+		InputMap.action_erase_events(action)
 
 
 func _add_key(action: String, keycode: Key) -> void:
