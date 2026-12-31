@@ -36,12 +36,20 @@ func _exit_tree() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("zoom_in"):
+		if _cycle_locked_target(-1):
+			get_viewport().set_input_as_handled()
+			return
 		_distance = clampf(_distance - 0.45, min_distance, max_distance)
 		_spring.spring_length = _distance
 	elif event.is_action_pressed("zoom_out"):
+		if _cycle_locked_target(1):
+			get_viewport().set_input_as_handled()
+			return
 		_distance = clampf(_distance + 0.45, min_distance, max_distance)
 		_spring.spring_length = _distance
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if _hard_lock_target() != null:
+			return
 		var motion := event as InputEventMouseMotion
 		var sensitivity := mouse_sensitivity * GameManager.mouse_sensitivity
 		_yaw -= motion.screen_relative.x * sensitivity
@@ -55,13 +63,45 @@ func _process(delta: float) -> void:
 	var target := get_node_or_null(target_path) as Node3D
 	if target == null:
 		return
-	var turn := Input.get_axis("camera_left", "camera_right")
-	if absf(turn) > 0.001:
-		_yaw += turn * 2.2 * GameManager.mouse_sensitivity * delta
+	var lock_target := _hard_lock_target()
+	if lock_target != null:
+		_aim_at_lock(lock_target, delta)
+	else:
+		var turn := Input.get_axis("camera_left", "camera_right")
+		if absf(turn) > 0.001:
+			_yaw += turn * 2.2 * GameManager.mouse_sensitivity * delta
 	var goal := target.get_global_transform_interpolated().origin + Vector3(0.0, focus_height, 0.0)
 	var weight := 1.0 - exp(-follow_rate * delta)
 	global_position = global_position.lerp(goal, weight)
 	_apply_rig()
+
+
+func _cycle_locked_target(step: int) -> bool:
+	var player := get_node_or_null(target_path) as Node
+	if player == null or _hard_lock_target() == null or not player.has_method("cycle_lock_target"):
+		return false
+	player.cycle_lock_target(step)
+	return true
+
+
+func _hard_lock_target() -> Node3D:
+	var player := get_node_or_null(target_path) as Node3D
+	if player == null or not player.has_method("get_hard_lock_target"):
+		return null
+	return player.get_hard_lock_target() as Node3D
+
+
+func _aim_at_lock(lock_target: Node3D, delta: float) -> void:
+	var focus := lock_target.global_position + Vector3(0.0, 0.9, 0.0)
+	var to_target := focus - global_position
+	var flat := Vector3(to_target.x, 0.0, to_target.z)
+	if flat.length() < 0.05:
+		return
+	var want_yaw := atan2(-flat.x, -flat.z)
+	var want_pitch := clampf(atan2(to_target.y, flat.length()), deg_to_rad(-55.0), deg_to_rad(28.0))
+	var blend := 1.0 - exp(-10.0 * delta)
+	_yaw = lerp_angle(_yaw, want_yaw, blend)
+	_pitch = lerpf(_pitch, want_pitch, blend)
 
 
 func get_flat_basis() -> Basis:

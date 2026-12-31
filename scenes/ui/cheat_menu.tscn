@@ -87,5 +87,10 @@ text = "Класс: Стрелок"
 [node name="DebugDirsButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Стрелки направления: вкл"
+text = "Отладка удара и стрелок: вкл"
+
+[node name="LockAssistButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Захват цели: вкл"
 

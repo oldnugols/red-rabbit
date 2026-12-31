@@ -11,6 +11,7 @@ signal skill_changed(skill_name: String, cooldown_left: float)
 signal notice_changed(text: String)
 signal debug_dirs_changed(enabled: bool)
 signal mouse_sensitivity_changed(value: float)
+signal lock_assist_changed(enabled: bool)
 
 const VILLAGE_SCENE := "res://scenes/village.tscn"
 const DUNGEON_SCENE := "res://scenes/dungeon.tscn"
@@ -51,6 +52,7 @@ var skill_cooldown_left: float = 0.0
 var notice_text: String = ""
 var debug_dirs_visible: bool = OS.is_debug_build()
 var mouse_sensitivity: float = MOUSE_SENSITIVITY_DEFAULT
+var lock_assist_enabled: bool = true
 
 
 func _ready() -> void:
@@ -133,6 +135,20 @@ func toggle_debug_dirs() -> void:
 		return
 	debug_dirs_visible = not debug_dirs_visible
 	debug_dirs_changed.emit(debug_dirs_visible)
+
+
+func toggle_lock_assist() -> void:
+	if not OS.is_debug_build():
+		return
+	lock_assist_enabled = not lock_assist_enabled
+	lock_assist_changed.emit(lock_assist_enabled)
+
+
+func set_lock_assist_enabled(enabled: bool) -> void:
+	if lock_assist_enabled == enabled:
+		return
+	lock_assist_enabled = enabled
+	lock_assist_changed.emit(lock_assist_enabled)
 
 
 func set_mouse_sensitivity(value: float) -> void:
@@ -342,6 +358,7 @@ func _ensure_input_map() -> void:
 	_add_key("cheat_menu", KEY_F1)
 	_add_key("cheat_menu", KEY_QUOTELEFT)
 	_add_key("debug_dirs", KEY_F3)
+	_bind_key_only("lock_on", KEY_TAB)
 
 
 func _bind_key_only(action: String, keycode: Key) -> void:

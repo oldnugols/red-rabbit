@@ -23,6 +23,9 @@ func _run() -> void:
 	failed = not _check_mouse_sensitivity_setting() or failed
 	failed = not await _check_pause_releases_cursor() or failed
 	failed = not await _check_enemy_combat_feedback() or failed
+	failed = not await _check_attack_faces_camera() or failed
+	failed = not await _check_lock_assist() or failed
+	failed = not await _check_lock_release_rules() or failed
 	_restore_settings(settings_path, had_settings, settings_backup)
 	quit(1 if failed else 0)
 
@@ -67,12 +70,16 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and camera.has_method("get_yaw")
 		ok = ok and scene.get_node_or_null("Player/DebugNose") != null
 		ok = ok and scene.get_node_or_null("Player/DebugDirs/InputArrow") != null
+		ok = ok and scene.get_node_or_null("Player/Hitbox/DebugHitShape") != null
 		ok = ok and scene.get_node_or_null("Hud/ControlsLabel") != null
 		ok = ok and scene.get_node_or_null("PauseMenu") != null
 		ok = ok and scene.get_node_or_null("PauseMenu/Panel/Center/VBox/SettingsButton") != null
 		ok = ok and scene.get_node_or_null("PauseMenu/SettingsMenu/Panel/Center/VBox/MouseSensitivitySlider") != null
+		ok = ok and scene.get_node_or_null("CheatMenu/Panel/Scroll/VBox/LockAssistButton") != null
 	elif path.ends_with("dungeon.tscn"):
 		ok = scene.get_node_or_null("Player") != null and scene.get_node_or_null("Enemy") != null
+		ok = ok and scene.get_node_or_null("Player/Hitbox/DebugHitShape") != null
+		ok = ok and scene.get_node_or_null("Enemy/Hurtbox/DebugHitShape") != null
 		ok = ok and scene.get_node_or_null("EnemyBrute") != null
 		ok = ok and scene.get_node_or_null("LootChest") != null and scene.get_node_or_null("MimicChest") != null
 		ok = ok and scene.get_node_or_null("NpcExit") != null
@@ -83,6 +90,7 @@ func _check_scene(path: String, marker: String) -> bool:
 		var dungeon_camera := scene.get_node_or_null("CameraRig")
 		ok = ok and dungeon_camera != null and dungeon_camera.is_in_group("camera_rig")
 		ok = ok and dungeon_camera.physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_OFF
+		ok = ok and scene.get_node_or_null("CheatMenu/Panel/Scroll/VBox/LockAssistButton") != null
 	elif path.ends_with("main_menu.tscn"):
 		ok = scene.get_node_or_null("Center/VBox/NewGameButton") != null
 		ok = ok and scene.get_node_or_null("Center/VBox/SettingsButton") != null
@@ -184,6 +192,8 @@ func _check_input_map() -> bool:
 	ok = ok and not _action_has_key("interact", KEY_E)
 	ok = ok and _action_has_mouse("attack", MOUSE_BUTTON_LEFT)
 	ok = ok and not _action_has_key("attack", KEY_F)
+	ok = ok and _action_has_key("lock_on", KEY_TAB)
+	ok = ok and not _action_has_mouse("lock_on", MOUSE_BUTTON_MIDDLE)
 	if not ok:
 		printerr("FAIL input map remap Q/E camera, F interact, LMB attack")
 		return false
@@ -443,3 +453,285 @@ func _check_enemy_combat_feedback() -> bool:
 	host.queue_free()
 	await process_frame
 	return ok
+
+
+func _check_attack_faces_camera() -> bool:
+	var packed := load("res://scenes/village.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load village for attack facing")
+		return false
+	paused = false
+	var gm := root.get_node_or_null("GameManager")
+	if gm:
+		gm.ui_busy = false
+		gm.is_dead = false
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	var camera := scene.get_node_or_null("CameraRig") as Node3D
+	if player == null or camera == null or not camera.has_method("get_flat_forward"):
+		printerr("FAIL attack facing nodes")
+		scene.queue_free()
+		await process_frame
+		return false
+	camera.set("_yaw", deg_to_rad(40.0))
+	if camera.has_method("_apply_rig"):
+		camera._apply_rig()
+	await process_frame
+	await physics_frame
+	var camera_forward: Vector3 = camera.get_flat_forward()
+	player.rotation.y = atan2(-camera_forward.x, -camera_forward.z) + deg_to_rad(90.0)
+	var side_forward := -player.global_transform.basis.z
+	side_forward.y = 0.0
+	if side_forward.normalized().dot(camera_forward) > 0.35:
+		printerr("FAIL setup did not turn player sideways")
+		scene.queue_free()
+		await process_frame
+		return false
+	Input.action_press("attack")
+	await physics_frame
+	Input.action_release("attack")
+	await physics_frame
+	var face := -player.global_transform.basis.z
+	face.y = 0.0
+	face = face.normalized()
+	var ok := face.dot(camera_forward) > 0.95
+	if not ok:
+		printerr("FAIL attack did not face camera, face=", face, " camera=", camera_forward)
+	for _i in 30:
+		await physics_frame
+	Input.action_press("move_left")
+	await physics_frame
+	player.rotation.y = atan2(-camera_forward.x, -camera_forward.z) + deg_to_rad(90.0)
+	Input.action_press("attack")
+	await physics_frame
+	var move_face := -player.global_transform.basis.z
+	Input.action_release("attack")
+	Input.action_release("move_left")
+	await physics_frame
+	move_face.y = 0.0
+	move_face = move_face.normalized()
+	var left_dir: Vector3 = -camera.get_flat_right()
+	ok = ok and move_face.dot(left_dir) > 0.9
+	if move_face.dot(left_dir) <= 0.9:
+		printerr("FAIL attack while strafing did not face movement, face=", move_face, " left=", left_dir)
+	if ok:
+		print("PASS attack faces camera or move direction")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	return ok
+
+
+func _check_lock_assist() -> bool:
+	var packed := load("res://scenes/dungeon.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load dungeon for lock assist")
+		return false
+	paused = false
+	var gm := root.get_node_or_null("GameManager")
+	if gm:
+		gm.ui_busy = false
+		gm.is_dead = false
+		gm.player_damage = 1
+		gm.set_lock_assist_enabled(true)
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	var camera := scene.get_node_or_null("CameraRig") as Node3D
+	var enemy := scene.get_node_or_null("Enemy") as Node3D
+	var other_enemy := scene.get_node_or_null("EnemyBrute") as Node3D
+	if player == null or camera == null or enemy == null or other_enemy == null:
+		printerr("FAIL lock assist nodes")
+		scene.queue_free()
+		await process_frame
+		return false
+	for node in get_nodes_in_group("enemies"):
+		if node != enemy and node != other_enemy:
+			node.queue_free()
+	await process_frame
+	other_enemy.global_position = enemy.global_position + Vector3(3.2, 0.0, 0.0)
+	player.global_position = enemy.global_position + Vector3(0.0, 0.0, 2.2)
+	camera.set("_yaw", 0.0)
+	if camera.has_method("_apply_rig"):
+		camera._apply_rig()
+	await process_frame
+	await physics_frame
+	var to_enemy := enemy.global_position - player.global_position
+	to_enemy.y = 0.0
+	to_enemy = to_enemy.normalized()
+	player.rotation.y = atan2(-to_enemy.x, -to_enemy.z) + deg_to_rad(90.0)
+	Input.action_press("move_left")
+	await physics_frame
+	await _tap_action("attack")
+	var soft_face := -player.global_transform.basis.z
+	soft_face.y = 0.0
+	soft_face = soft_face.normalized()
+	to_enemy = enemy.global_position - player.global_position
+	to_enemy.y = 0.0
+	to_enemy = to_enemy.normalized()
+	var ok := soft_face.dot(to_enemy) > 0.85
+	if not ok:
+		printerr("FAIL soft lock attack did not face enemy, face=", soft_face, " enemy=", to_enemy)
+	Input.action_release("move_left")
+	for _i in 24:
+		await physics_frame
+	await _tap_action("lock_on")
+	var locked := player.get_hard_lock_target() as Node3D
+	ok = ok and locked != null
+	if locked == null:
+		printerr("FAIL hard lock did not capture enemy")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	Input.parse_input_event(wheel)
+	await process_frame
+	await process_frame
+	var switched := player.get_hard_lock_target() as Node3D
+	ok = ok and switched != null and switched != locked
+	if switched == null or switched == locked:
+		printerr("FAIL mouse wheel did not switch lock target")
+	for _i in 20:
+		await process_frame
+		await physics_frame
+	if switched != null and is_instance_valid(switched):
+		var camera_forward: Vector3 = camera.get_flat_forward()
+		var to_locked := switched.global_position - player.global_position
+		to_locked.y = 0.0
+		to_locked = to_locked.normalized()
+		ok = ok and camera_forward.dot(to_locked) > 0.7
+		if camera_forward.dot(to_locked) <= 0.7:
+			printerr("FAIL hard lock camera did not face target, cam=", camera_forward, " target=", to_locked)
+	if gm:
+		gm.set_lock_assist_enabled(false)
+	await physics_frame
+	ok = ok and player.get_hard_lock_target() == null
+	if enemy != null and is_instance_valid(enemy):
+		to_enemy = enemy.global_position - player.global_position
+		to_enemy.y = 0.0
+		to_enemy = to_enemy.normalized()
+		player.rotation.y = atan2(-to_enemy.x, -to_enemy.z) + deg_to_rad(90.0)
+	Input.action_press("move_left")
+	await physics_frame
+	await _tap_action("attack")
+	var free_face := -player.global_transform.basis.z
+	free_face.y = 0.0
+	free_face = free_face.normalized()
+	var left_dir: Vector3 = -camera.get_flat_right()
+	Input.action_release("move_left")
+	ok = ok and free_face.dot(left_dir) > 0.75
+	if free_face.dot(left_dir) <= 0.75:
+		printerr("FAIL disabled lock assist still aimed at enemy, face=", free_face, " left=", left_dir)
+	if gm:
+		gm.set_lock_assist_enabled(true)
+	if ok:
+		print("PASS lock assist soft and hard lock")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	return ok
+
+
+func _check_lock_release_rules() -> bool:
+	var packed := load("res://scenes/dungeon.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load dungeon for lock release")
+		return false
+	paused = false
+	var gm := root.get_node_or_null("GameManager")
+	if gm:
+		gm.ui_busy = false
+		gm.is_dead = false
+		gm.player_damage = 1
+		gm.set_lock_assist_enabled(true)
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	var enemy := scene.get_node_or_null("Enemy") as Node3D
+	var other := scene.get_node_or_null("EnemyBrute") as Node3D
+	if player == null or enemy == null or other == null:
+		printerr("FAIL lock release nodes")
+		scene.queue_free()
+		await process_frame
+		return false
+	for node in get_nodes_in_group("enemies"):
+		if node != enemy and node != other:
+			node.queue_free()
+	await process_frame
+	player.global_position = Vector3(0.0, 0.1, 0.0)
+	enemy.global_position = Vector3(0.0, 0.1, -2.4)
+	other.global_position = Vector3(2.6, 0.1, -2.0)
+	await physics_frame
+	await _tap_action("lock_on")
+	var locked := player.get_hard_lock_target() as Node3D
+	var ok := locked == enemy or locked == other
+	if not ok:
+		printerr("FAIL lock release setup did not capture a target")
+	if locked != null and locked.has_method("kill_now"):
+		locked.kill_now()
+	await physics_frame
+	await physics_frame
+	var retargeted := player.get_hard_lock_target() as Node3D
+	ok = ok and retargeted != null and retargeted != locked
+	if retargeted == null or retargeted == locked:
+		printerr("FAIL lock did not move to nearby enemy after death")
+	if retargeted != null and is_instance_valid(retargeted):
+		retargeted.global_position = player.global_position + Vector3(0.0, 0.0, -15.6)
+		await physics_frame
+		await physics_frame
+		ok = ok and player.get_hard_lock_target() == null
+		if player.get_hard_lock_target() != null:
+			printerr("FAIL lock stayed on target farther than 15 m")
+	player.global_position = Vector3(0.0, 0.1, 1.5)
+	var survivor := enemy if enemy != null and is_instance_valid(enemy) else other
+	if survivor != null and is_instance_valid(survivor):
+		survivor.global_position = Vector3(0.0, 0.1, -1.2)
+		await physics_frame
+		await _tap_action("lock_on")
+		ok = ok and player.get_hard_lock_target() == survivor
+		var wall := StaticBody3D.new()
+		wall.collision_layer = 1
+		wall.collision_mask = 0
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(2.4, 2.4, 0.4)
+		shape.shape = box
+		wall.add_child(shape)
+		scene.add_child(wall)
+		wall.global_position = Vector3(0.0, 1.2, 0.15)
+		var hidden_for := 0.0
+		var hidden_frames := 0
+		while hidden_for <= 1.15 and player.get_hard_lock_target() != null and hidden_frames < 180:
+			await physics_frame
+			hidden_for += player.get_physics_process_delta_time()
+			hidden_frames += 1
+		ok = ok and player.get_hard_lock_target() == null
+		if player.get_hard_lock_target() != null:
+			printerr("FAIL lock stayed after target hid behind a wall")
+		wall.queue_free()
+	if ok:
+		print("PASS lock release rules")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	return ok
+
+
+func _tap_action(action: String) -> void:
+	var press := InputEventAction.new()
+	press.action = action
+	press.pressed = true
+	press.strength = 1.0
+	Input.parse_input_event(press)
+	await physics_frame
+	var release := InputEventAction.new()
+	release.action = action
+	release.pressed = false
+	Input.parse_input_event(release)
+	await process_frame

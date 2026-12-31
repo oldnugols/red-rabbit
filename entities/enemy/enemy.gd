@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const COIN_SCENE := preload("res://entities/loot/coin_pickup.tscn")
+const DEBUG_SHAPES := preload("res://systems/debug_shapes.gd")
 
 @export var speed: float = 2.6
 @export var detect_range: float = 12.0
@@ -19,6 +20,7 @@ var _health_revealed: bool = false
 var _health_display: Node3D
 var _health_label: Label3D
 var _health_fill: MeshInstance3D
+var _debug_hurtbox: MeshInstance3D
 
 
 func _ready() -> void:
@@ -27,6 +29,7 @@ func _ready() -> void:
 	_build_health_display()
 	_health.died.connect(_on_died)
 	_health.damaged.connect(_on_damaged)
+	_setup_debug_hurtbox()
 
 
 func _physics_process(delta: float) -> void:
@@ -90,6 +93,20 @@ func _drop_coins() -> void:
 	pickup.set("amount", coin_drop)
 	get_parent().add_child(pickup)
 	pickup.global_position = global_position
+
+
+func _setup_debug_hurtbox() -> void:
+	if not OS.is_debug_build():
+		return
+	var shape := get_node_or_null("Hurtbox/CollisionShape3D") as CollisionShape3D
+	_debug_hurtbox = DEBUG_SHAPES.attach_collision_debug(shape, Color(0.2, 0.85, 1.0, 0.22), "DebugHitShape")
+	GameManager.debug_dirs_changed.connect(_on_debug_dirs_changed)
+	_on_debug_dirs_changed(GameManager.debug_dirs_visible)
+
+
+func _on_debug_dirs_changed(enabled: bool) -> void:
+	if _debug_hurtbox:
+		_debug_hurtbox.visible = enabled
 
 
 func _own_mesh_material() -> void:

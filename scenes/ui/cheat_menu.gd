@@ -18,9 +18,12 @@ func _ready() -> void:
 	%RogueButton.pressed.connect(func() -> void: GameManager.cheat_set_class("rogue"))
 	%ArcherButton.pressed.connect(func() -> void: GameManager.cheat_set_class("archer"))
 	%DebugDirsButton.pressed.connect(func() -> void: GameManager.toggle_debug_dirs())
+	%LockAssistButton.pressed.connect(func() -> void: GameManager.toggle_lock_assist())
 	GameManager.debug_dirs_changed.connect(_on_debug_dirs_changed)
+	GameManager.lock_assist_changed.connect(_on_lock_assist_changed)
 	_refresh_god_button()
 	_refresh_debug_dirs_button()
+	_refresh_lock_assist_button()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -53,7 +56,15 @@ func _on_debug_dirs_changed(_enabled: bool) -> void:
 
 
 func _refresh_debug_dirs_button() -> void:
-	%DebugDirsButton.text = "Стрелки направления: вкл" if GameManager.debug_dirs_visible else "Стрелки направления: выкл"
+	%DebugDirsButton.text = "Отладка удара и стрелок: вкл" if GameManager.debug_dirs_visible else "Отладка удара и стрелок: выкл"
+
+
+func _on_lock_assist_changed(_enabled: bool) -> void:
+	_refresh_lock_assist_button()
+
+
+func _refresh_lock_assist_button() -> void:
+	%LockAssistButton.text = "Захват цели: вкл" if GameManager.lock_assist_enabled else "Захват цели: выкл"
 
 
 func _spawn_enemy() -> void:
