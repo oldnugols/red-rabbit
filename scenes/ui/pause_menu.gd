@@ -14,6 +14,8 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
+		if GameManager.ui_busy and not _panel.visible:
+			return
 		if _panel.visible:
 			_resume_game()
 		else:

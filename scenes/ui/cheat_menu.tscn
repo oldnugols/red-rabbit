@@ -11,46 +11,75 @@ script = ExtResource("1")
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -280.0
+offset_left = -300.0
 offset_top = 16.0
 offset_right = -16.0
-offset_bottom = 280.0
+offset_bottom = 560.0
 grow_horizontal = 0
 
-[node name="VBox" type="VBoxContainer" parent="Panel"]
+[node name="Scroll" type="ScrollContainer" parent="Panel"]
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="VBox" type="VBoxContainer" parent="Panel/Scroll"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Title" type="Label" parent="Panel/VBox"]
+[node name="Title" type="Label" parent="Panel/Scroll/VBox"]
 layout_mode = 2
 text = "Чит-меню"
 
-[node name="VillageButton" type="Button" parent="Panel/VBox"]
+[node name="VillageButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Телепорт в деревню"
 
-[node name="DungeonButton" type="Button" parent="Panel/VBox"]
+[node name="DungeonButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Телепорт в данж"
 
-[node name="KillButton" type="Button" parent="Panel/VBox"]
+[node name="KillButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Убить всех врагов"
 
-[node name="UpgradeButton" type="Button" parent="Panel/VBox"]
+[node name="UpgradeButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Прокачать деревню"
+text = "Построить кузницу и лазарет"
 
-[node name="GodButton" type="Button" parent="Panel/VBox"]
+[node name="GodButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Бессмертие: выкл"
 
-[node name="SpawnButton" type="Button" parent="Panel/VBox"]
+[node name="SpawnButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Создать врага"
+
+[node name="CoinsButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Дать 20 монет"
+
+[node name="ShieldButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Класс: Щитоносец"
+
+[node name="WarriorButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Класс: Воин"
+
+[node name="RogueButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Класс: Ловкач"
+
+[node name="ArcherButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Класс: Стрелок"

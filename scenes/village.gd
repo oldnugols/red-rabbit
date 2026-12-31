@@ -2,8 +2,10 @@ extends "res://scenes/level_base.gd"
 
 const NPC_BUILDER := preload("res://entities/npc/npc_builder.tscn")
 const NPC_DUNGEON := preload("res://entities/npc/npc_dungeon.tscn")
+const NPC_ELDER := preload("res://entities/npc/npc_elder.tscn")
 
-var _house: Node3D
+var _forge: Node3D
+var _infirmary: Node3D
 
 
 func _ready() -> void:
@@ -18,44 +20,65 @@ func _after_world_ready() -> void:
 	var guide := NPC_DUNGEON.instantiate() as Node3D
 	guide.position = Vector3(4.0, 0.0, -2.0)
 	add_child(guide)
-	_house = _make_house()
-	_set_house_visible(GameManager.village_upgraded)
-	GameManager.village_changed.connect(_on_village_changed)
+	var elder := NPC_ELDER.instantiate() as Node3D
+	elder.position = Vector3(0.0, 0.0, -4.0)
+	add_child(elder)
+	_forge = _make_forge()
+	_infirmary = _make_infirmary()
+	_refresh_buildings()
+	GameManager.village_changed.connect(_refresh_buildings)
 	print("VILLAGE_READY")
 
 
-func _on_village_changed(upgraded: bool) -> void:
-	_set_house_visible(upgraded)
+func _refresh_buildings() -> void:
+	_set_building_visible(_forge, GameManager.forge_built)
+	_set_building_visible(_infirmary, GameManager.infirmary_built)
 
 
-func _set_house_visible(upgraded: bool) -> void:
-	if _house == null:
+func _set_building_visible(building: Node3D, visible_now: bool) -> void:
+	if building == null:
 		return
-	_house.visible = upgraded
-	_house.process_mode = Node.PROCESS_MODE_INHERIT if upgraded else Node.PROCESS_MODE_DISABLED
-	for child in _house.get_children():
+	building.visible = visible_now
+	building.process_mode = Node.PROCESS_MODE_INHERIT if visible_now else Node.PROCESS_MODE_DISABLED
+	for child in building.get_children():
 		if child is StaticBody3D:
-			(child as StaticBody3D).collision_layer = 1 if upgraded else 0
+			(child as StaticBody3D).collision_layer = 1 if visible_now else 0
 
 
-func _make_house() -> Node3D:
-	var house := Node3D.new()
-	house.name = "House"
-	house.position = Vector3(-4.0, 0.0, -4.0)
-	add_child(house)
-	var body := _child_box(house, "Body", Vector3(0.0, 1.0, 0.0), Vector3(3.0, 2.0, 3.0), Color(0.55, 0.38, 0.24))
-	_child_box(house, "Roof", Vector3(0.0, 2.3, 0.0), Vector3(3.4, 0.5, 3.4), Color(0.45, 0.16, 0.14))
+func _make_forge() -> Node3D:
+	var forge := Node3D.new()
+	forge.name = "Forge"
+	forge.position = Vector3(-4.0, 0.0, -4.0)
+	add_child(forge)
+	_child_box(forge, "Body", Vector3(0.0, 1.0, 0.0), Vector3(3.0, 2.0, 3.0), Color(0.35, 0.32, 0.3))
+	_child_box(forge, "Chimney", Vector3(0.9, 2.4, -0.8), Vector3(0.6, 1.2, 0.6), Color(0.25, 0.22, 0.2))
+	_child_box(forge, "Anvil", Vector3(1.8, 0.35, 0.6), Vector3(0.8, 0.7, 0.5), Color(0.2, 0.2, 0.22))
+	_add_building_collider(forge, Vector3(3.0, 2.0, 3.0))
+	return forge
+
+
+func _make_infirmary() -> Node3D:
+	var hut := Node3D.new()
+	hut.name = "Infirmary"
+	hut.position = Vector3(4.0, 0.0, -5.0)
+	add_child(hut)
+	_child_box(hut, "Body", Vector3(0.0, 0.9, 0.0), Vector3(2.6, 1.8, 2.6), Color(0.72, 0.7, 0.62))
+	_child_box(hut, "Roof", Vector3(0.0, 2.05, 0.0), Vector3(3.0, 0.4, 3.0), Color(0.55, 0.2, 0.2))
+	_child_box(hut, "Cross", Vector3(0.0, 1.3, 1.35), Vector3(0.25, 0.8, 0.08), Color(0.75, 0.15, 0.15))
+	_add_building_collider(hut, Vector3(2.6, 1.8, 2.6))
+	return hut
+
+
+func _add_building_collider(building: Node3D, size: Vector3) -> void:
 	var collider := StaticBody3D.new()
 	collider.collision_layer = 1
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(3.0, 2.0, 3.0)
+	box.size = size
 	shape.shape = box
-	shape.position = Vector3(0.0, 1.0, 0.0)
+	shape.position = Vector3(0.0, size.y * 0.5, 0.0)
 	collider.add_child(shape)
-	house.add_child(collider)
-	body.name = "Body"
-	return house
+	building.add_child(collider)
 
 
 func _child_box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
