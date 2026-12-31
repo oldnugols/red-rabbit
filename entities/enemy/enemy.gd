@@ -14,10 +14,17 @@ const COIN_SCENE := preload("res://entities/loot/coin_pickup.tscn")
 
 var _hit_cooldown: float = 0.0
 var _flash_left: float = 0.0
+var _mat: StandardMaterial3D
+var _health_revealed: bool = false
+var _health_display: Node3D
+var _health_label: Label3D
+var _health_fill: MeshInstance3D
 
 
 func _ready() -> void:
 	add_to_group("enemies")
+	_own_mesh_material()
+	_build_health_display()
 	_health.died.connect(_on_died)
 	_health.damaged.connect(_on_damaged)
 
@@ -47,16 +54,30 @@ func _physics_process(delta: float) -> void:
 		player.receive_hit(hit_damage)
 
 
+func _process(_delta: float) -> void:
+	_face_health_display()
+
+
 func receive_hit(amount: int) -> void:
+	if _health.is_dead() or amount <= 0:
+		return
+	var before := _health.current
 	_health.apply_damage(amount)
+	var dealt := before - _health.current
+	if dealt > 0:
+		_reveal_health()
+		_spawn_damage_number(dealt)
 
 
 func kill_now() -> void:
 	_health.apply_damage(_health.current)
 
 
-func _on_damaged(_current: int, _maximum: int) -> void:
+func _on_damaged(current: int, maximum: int) -> void:
 	_flash_left = 0.12
+	_set_flash(true)
+	if _health_revealed:
+		_refresh_health_display(current, maximum)
 
 
 func _on_died() -> void:
@@ -71,12 +92,129 @@ func _drop_coins() -> void:
 	pickup.global_position = global_position
 
 
+func _own_mesh_material() -> void:
+	var source := _mesh.get_active_material(0)
+	if source == null:
+		return
+	_mat = source.duplicate() as StandardMaterial3D
+	if _mat == null:
+		return
+	_mat.emission_enabled = false
+	_mesh.material_override = _mat
+
+
 func _update_flash(delta: float) -> void:
-	if _flash_left <= 0.0:
+	if _mat == null or _flash_left <= 0.0:
 		return
 	_flash_left -= delta
-	var mat := _mesh.get_active_material(0) as StandardMaterial3D
-	if mat == null:
+	_set_flash(_flash_left > 0.0)
+
+
+func _set_flash(enabled: bool) -> void:
+	if _mat == null:
 		return
-	mat.emission_enabled = _flash_left > 0.0
-	mat.emission = Color(1.0, 0.85, 0.2)
+	_mat.emission_enabled = enabled
+	_mat.emission = Color(1.0, 0.85, 0.2)
+
+
+func _build_health_display() -> void:
+	_health_display = Node3D.new()
+	_health_display.name = "HealthDisplay"
+	_health_display.visible = false
+	_health_display.position = Vector3(0.0, _display_height(), 0.0)
+	add_child(_health_display)
+
+	var back := MeshInstance3D.new()
+	back.name = "HealthBack"
+	var back_mesh := QuadMesh.new()
+	back_mesh.size = Vector2(0.86, 0.1)
+	back.mesh = back_mesh
+	back.material_override = _bar_material(Color(0.08, 0.06, 0.07, 0.9))
+	_health_display.add_child(back)
+
+	_health_fill = MeshInstance3D.new()
+	_health_fill.name = "HealthFill"
+	var fill_mesh := QuadMesh.new()
+	fill_mesh.size = Vector2(0.8, 0.07)
+	_health_fill.mesh = fill_mesh
+	_health_fill.material_override = _bar_material(Color(0.86, 0.22, 0.2, 1.0))
+	_health_fill.position = Vector3(0.0, 0.0, 0.01)
+	_health_display.add_child(_health_fill)
+
+	_health_label = Label3D.new()
+	_health_label.name = "HealthLabel"
+	_health_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_health_label.font_size = 42
+	_health_label.outline_size = 10
+	_health_label.modulate = Color(1.0, 0.95, 0.9)
+	_health_label.position = Vector3(0.0, 0.18, 0.0)
+	_health_label.no_depth_test = true
+	_health_display.add_child(_health_label)
+	_refresh_health_display(_health.current, _health.max_health)
+
+
+func _bar_material(color: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.no_depth_test = true
+	return mat
+
+
+func _display_height() -> float:
+	var aabb := _mesh.get_aabb()
+	return _mesh.position.y + aabb.position.y + aabb.size.y + 0.22
+
+
+func _reveal_health() -> void:
+	_health_revealed = true
+	if _health_display:
+		_health_display.visible = true
+	_refresh_health_display(_health.current, _health.max_health)
+
+
+func _refresh_health_display(current: int, maximum: int) -> void:
+	if _health_label:
+		_health_label.text = "%d / %d" % [current, maximum]
+	if _health_fill == null:
+		return
+	var ratio := 0.0 if maximum <= 0 else clampf(float(current) / float(maximum), 0.0, 1.0)
+	_health_fill.scale.x = maxf(ratio, 0.001)
+	_health_fill.position.x = -0.4 * (1.0 - ratio)
+
+
+func _face_health_display() -> void:
+	if _health_display == null or not _health_display.visible:
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var target := camera.global_position
+	target.y = _health_display.global_position.y
+	if _health_display.global_position.distance_to(target) < 0.05:
+		return
+	_health_display.look_at(target, Vector3.UP)
+
+
+func _spawn_damage_number(amount: int) -> void:
+	var host := get_parent()
+	if host == null:
+		return
+	var label := Label3D.new()
+	label.name = "DamageNumber"
+	label.text = str(amount)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 56
+	label.outline_size = 12
+	label.modulate = Color(1.0, 0.92, 0.35)
+	label.no_depth_test = true
+	host.add_child(label)
+	label.global_position = global_position + Vector3(randf_range(-0.18, 0.18), _display_height() + 0.15, 0.0)
+	var tween := label.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(label, "global_position:y", label.global_position.y + 0.7, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "modulate:a", 0.0, 0.65).set_delay(0.12)
+	tween.chain().tween_callback(label.queue_free)

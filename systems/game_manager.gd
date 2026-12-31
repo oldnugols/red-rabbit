@@ -10,7 +10,7 @@ signal player_died
 signal skill_changed(skill_name: String, cooldown_left: float)
 signal notice_changed(text: String)
 signal debug_dirs_changed(enabled: bool)
-signal auto_camera_changed(enabled: bool)
+signal mouse_sensitivity_changed(value: float)
 
 const VILLAGE_SCENE := "res://scenes/village.tscn"
 const DUNGEON_SCENE := "res://scenes/dungeon.tscn"
@@ -26,6 +26,12 @@ const INFIRMARY_HEALTH_BONUS := 2
 const DEFAULT_HEALTH := 5
 const DEFAULT_DAMAGE := 1
 const DEFAULT_SPEED := 5.5
+
+const SETTINGS_PATH := "user://settings.cfg"
+const SETTINGS_VERSION := 1
+const MOUSE_SENSITIVITY_DEFAULT := 1.0
+const MOUSE_SENSITIVITY_MIN := 0.2
+const MOUSE_SENSITIVITY_MAX := 3.0
 
 var player_max_health: int = DEFAULT_HEALTH
 var player_health: int = DEFAULT_HEALTH
@@ -44,12 +50,13 @@ var skill_name: String = "—"
 var skill_cooldown_left: float = 0.0
 var notice_text: String = ""
 var debug_dirs_visible: bool = OS.is_debug_build()
-var auto_camera_enabled: bool = true
+var mouse_sensitivity: float = MOUSE_SENSITIVITY_DEFAULT
 
 
 func _ready() -> void:
 	_ensure_input_map()
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	load_settings()
 
 
 func start_new_game() -> void:
@@ -128,13 +135,34 @@ func toggle_debug_dirs() -> void:
 	debug_dirs_changed.emit(debug_dirs_visible)
 
 
-func set_auto_camera_enabled(enabled: bool) -> void:
-	auto_camera_enabled = enabled
-	auto_camera_changed.emit(auto_camera_enabled)
+func set_mouse_sensitivity(value: float) -> void:
+	var next := clampf(value, MOUSE_SENSITIVITY_MIN, MOUSE_SENSITIVITY_MAX)
+	if is_equal_approx(mouse_sensitivity, next):
+		return
+	mouse_sensitivity = next
+	save_settings()
+	mouse_sensitivity_changed.emit(mouse_sensitivity)
 
 
-func toggle_auto_camera() -> void:
-	set_auto_camera_enabled(not auto_camera_enabled)
+func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		mouse_sensitivity = MOUSE_SENSITIVITY_DEFAULT
+		return
+	var version := int(cfg.get_value("meta", "version", 1))
+	if version > SETTINGS_VERSION:
+		mouse_sensitivity = MOUSE_SENSITIVITY_DEFAULT
+		return
+	var sensitivity := float(cfg.get_value("camera", "mouse_sensitivity", MOUSE_SENSITIVITY_DEFAULT))
+	mouse_sensitivity = clampf(sensitivity, MOUSE_SENSITIVITY_MIN, MOUSE_SENSITIVITY_MAX)
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("meta", "version", SETTINGS_VERSION)
+	cfg.set_value("camera", "mouse_sensitivity", mouse_sensitivity)
+	cfg.save(SETTINGS_PATH)
 
 
 func _unhandled_input(event: InputEvent) -> void:

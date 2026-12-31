@@ -1,0 +1,53 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/ui/settings_menu.gd" id="1"]
+
+[node name="SettingsMenu" type="CanvasLayer"]
+layer = 20
+process_mode = 3
+script = ExtResource("1")
+
+[node name="Panel" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.04, 0.05, 0.82)
+
+[node name="Center" type="CenterContainer" parent="Panel"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="Panel/Center"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Panel/Center/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 32
+text = "Настройки"
+horizontal_alignment = 1
+
+[node name="MouseSensitivityLabel" type="Label" parent="Panel/Center/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Чувствительность мыши: 1.0"
+horizontal_alignment = 1
+
+[node name="MouseSensitivitySlider" type="HSlider" parent="Panel/Center/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+min_value = 0.2
+max_value = 3.0
+step = 0.1
+value = 1.0
+
+[node name="BackButton" type="Button" parent="Panel/Center/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Назад"

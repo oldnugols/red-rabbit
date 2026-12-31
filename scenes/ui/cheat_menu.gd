@@ -18,17 +18,18 @@ func _ready() -> void:
 	%RogueButton.pressed.connect(func() -> void: GameManager.cheat_set_class("rogue"))
 	%ArcherButton.pressed.connect(func() -> void: GameManager.cheat_set_class("archer"))
 	%DebugDirsButton.pressed.connect(func() -> void: GameManager.toggle_debug_dirs())
-	%AutoCameraButton.pressed.connect(func() -> void: GameManager.toggle_auto_camera())
 	GameManager.debug_dirs_changed.connect(_on_debug_dirs_changed)
-	GameManager.auto_camera_changed.connect(_on_auto_camera_changed)
 	_refresh_god_button()
 	_refresh_debug_dirs_button()
-	_refresh_auto_camera_button()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("cheat_menu"):
 		_panel.visible = not _panel.visible
+		if _panel.visible:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif not get_tree().paused and not GameManager.ui_busy and not GameManager.is_dead:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
 
 
@@ -53,14 +54,6 @@ func _on_debug_dirs_changed(_enabled: bool) -> void:
 
 func _refresh_debug_dirs_button() -> void:
 	%DebugDirsButton.text = "Стрелки направления: вкл" if GameManager.debug_dirs_visible else "Стрелки направления: выкл"
-
-
-func _on_auto_camera_changed(_enabled: bool) -> void:
-	_refresh_auto_camera_button()
-
-
-func _refresh_auto_camera_button() -> void:
-	%AutoCameraButton.text = "Автоповорот камеры: вкл" if GameManager.auto_camera_enabled else "Автоповорот камеры: выкл"
 
 
 func _spawn_enemy() -> void:

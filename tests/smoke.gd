@@ -5,18 +5,39 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var settings_path := "user://settings.cfg"
+	var had_settings := FileAccess.file_exists(settings_path)
+	var settings_backup := FileAccess.get_file_as_string(settings_path) if had_settings else ""
 	var failed := false
 	failed = not await _check_scene("res://scenes/main_menu.tscn", "MAIN_MENU_READY") or failed
 	failed = not await _check_scene("res://scenes/village.tscn", "VILLAGE_READY") or failed
 	failed = not await _check_scene("res://scenes/dungeon.tscn", "DUNGEON_READY") or failed
 	failed = not await _check_scene("res://scenes/ui/game_over.tscn", "GAME_OVER_READY") or failed
+	failed = not await _check_scene("res://scenes/ui/settings_menu.tscn", "") or failed
 	failed = not _check_game_manager() or failed
 	failed = not _check_input_map() or failed
 	failed = not await _check_camera_relative_move("res://scenes/village.tscn") or failed
 	failed = not await _check_camera_relative_move("res://scenes/dungeon.tscn") or failed
-	failed = not await _check_auto_camera("res://scenes/village.tscn") or failed
-	failed = not await _check_auto_camera("res://scenes/dungeon.tscn") or failed
+	failed = not await _check_orbit_camera("res://scenes/village.tscn") or failed
+	failed = not await _check_orbit_camera("res://scenes/dungeon.tscn") or failed
+	failed = not _check_mouse_sensitivity_setting() or failed
+	failed = not await _check_pause_releases_cursor() or failed
+	failed = not await _check_enemy_combat_feedback() or failed
+	_restore_settings(settings_path, had_settings, settings_backup)
 	quit(1 if failed else 0)
+
+
+func _restore_settings(path: String, had_file: bool, backup: String) -> void:
+	if had_file:
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		if file:
+			file.store_string(backup)
+			file.close()
+	elif FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var gm := root.get_node_or_null("GameManager")
+	if gm and gm.has_method("load_settings"):
+		gm.load_settings()
 
 
 func _check_scene(path: String, marker: String) -> bool:
@@ -43,10 +64,13 @@ func _check_scene(path: String, marker: String) -> bool:
 		var camera := scene.get_node_or_null("CameraRig")
 		ok = ok and camera != null and camera.is_in_group("camera_rig")
 		ok = ok and camera.physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_OFF
-		ok = ok and camera.has_method("get_yaw") and camera.has_method("get_manual_rotate_serial")
+		ok = ok and camera.has_method("get_yaw")
 		ok = ok and scene.get_node_or_null("Player/DebugNose") != null
+		ok = ok and scene.get_node_or_null("Player/DebugDirs/InputArrow") != null
 		ok = ok and scene.get_node_or_null("Hud/ControlsLabel") != null
 		ok = ok and scene.get_node_or_null("PauseMenu") != null
+		ok = ok and scene.get_node_or_null("PauseMenu/Panel/Center/VBox/SettingsButton") != null
+		ok = ok and scene.get_node_or_null("PauseMenu/SettingsMenu/Panel/Center/VBox/MouseSensitivitySlider") != null
 	elif path.ends_with("dungeon.tscn"):
 		ok = scene.get_node_or_null("Player") != null and scene.get_node_or_null("Enemy") != null
 		ok = ok and scene.get_node_or_null("EnemyBrute") != null
@@ -61,9 +85,14 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and dungeon_camera.physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_OFF
 	elif path.ends_with("main_menu.tscn"):
 		ok = scene.get_node_or_null("Center/VBox/NewGameButton") != null
+		ok = ok and scene.get_node_or_null("Center/VBox/SettingsButton") != null
+		ok = ok and scene.get_node_or_null("SettingsMenu/Panel/Center/VBox/MouseSensitivitySlider") != null
 	elif path.ends_with("game_over.tscn"):
 		ok = scene.get_node_or_null("Center/VBox/RestartButton") != null
 		ok = ok and scene.get_node_or_null("Center/VBox/MenuButton") != null
+	elif path.ends_with("settings_menu.tscn"):
+		ok = scene.get_node_or_null("Panel/Center/VBox/MouseSensitivitySlider") != null
+		ok = ok and scene.get_node_or_null("Panel/Center/VBox/BackButton") != null
 	if not ok:
 		printerr("FAIL nodes ", path)
 	else:
@@ -180,7 +209,7 @@ func _action_has_mouse(action: String, button: MouseButton) -> bool:
 	return false
 
 
-func _check_auto_camera(path: String) -> bool:
+func _check_orbit_camera(path: String) -> bool:
 	var packed := load(path) as PackedScene
 	if packed == null:
 		printerr("FAIL load ", path)
@@ -190,7 +219,6 @@ func _check_auto_camera(path: String) -> bool:
 	if gm:
 		gm.ui_busy = false
 		gm.is_dead = false
-		gm.set_auto_camera_enabled(true)
 	var scene := packed.instantiate()
 	root.add_child(scene)
 	await process_frame
@@ -199,7 +227,7 @@ func _check_auto_camera(path: String) -> bool:
 	var player := scene.get_node_or_null("Player") as CharacterBody3D
 	var camera := scene.get_node_or_null("CameraRig") as Node3D
 	if player == null or camera == null or not camera.has_method("get_yaw"):
-		printerr("FAIL auto camera nodes ", path)
+		printerr("FAIL orbit camera nodes ", path)
 		scene.queue_free()
 		await process_frame
 		return false
@@ -212,68 +240,29 @@ func _check_auto_camera(path: String) -> bool:
 		camera._apply_rig()
 	var start_yaw: float = camera.get_yaw()
 	Input.action_press("move_left")
-	var first_dir := Vector3.ZERO
-	for i in 90:
+	for _i in 40:
 		await physics_frame
-		if i == 10:
-			first_dir = Vector3(player.velocity.x, 0.0, player.velocity.z)
 	Input.action_release("move_left")
-	for _i in 4:
-		await physics_frame
-	var moved := Vector3(player.velocity.x, 0.0, player.velocity.z)
-	var end_pos := player.global_position
+	await process_frame
 	var yaw_delta := absf(wrapf(camera.get_yaw() - start_yaw, -PI, PI))
 	var ok := true
-	if yaw_delta < deg_to_rad(12.0):
-		printerr("FAIL auto camera did not yaw while strafing ", path, " delta=", yaw_delta)
+	if yaw_delta > deg_to_rad(3.0):
+		printerr("FAIL camera yawed by itself while strafing ", path, " delta=", yaw_delta)
 		ok = false
-	if first_dir.length() > 0.2:
-		var travel := end_pos - Vector3(0.0, 0.1, 0.0)
-		travel.y = 0.0
-		if travel.length() > 0.4 and travel.normalized().dot(first_dir.normalized()) < 0.82:
-			printerr("FAIL holding A circled ", path, " travel=", travel, " first=", first_dir)
-			ok = false
-	# Manual Q should pause auto-rotation.
-	if gm:
-		gm.set_auto_camera_enabled(true)
-	camera.set("_manual_pause_left", 0.0)
-	camera.set("_move_time", 1.0)
+	var input_arrow := player.get_node_or_null("DebugDirs/InputArrow") as Node3D
+	if input_arrow == null or absf(input_arrow.position.y - 0.08) > 0.02:
+		printerr("FAIL movement ray is not at foot height ", path, " y=", input_arrow.position.y if input_arrow else -1.0)
+		ok = false
 	var yaw_before_manual: float = camera.get_yaw()
 	Input.action_press("camera_left")
 	for _i in 8:
 		await process_frame
 	Input.action_release("camera_left")
-	var yaw_after_manual: float = camera.get_yaw()
-	if absf(wrapf(yaw_after_manual - yaw_before_manual, -PI, PI)) < deg_to_rad(2.0):
+	if absf(wrapf(camera.get_yaw() - yaw_before_manual, -PI, PI)) < deg_to_rad(2.0):
 		printerr("FAIL Q did not rotate camera ", path)
 		ok = false
-	player.rotation.y = camera.get_yaw() + PI + 0.8
-	Input.action_press("move_forward")
-	var yaw_during_pause: float = camera.get_yaw()
-	for _i in 20:
-		await physics_frame
-		player.rotation.y = yaw_during_pause + PI + 0.8
-	Input.action_release("move_forward")
-	if absf(wrapf(camera.get_yaw() - yaw_during_pause, -PI, PI)) > deg_to_rad(3.0):
-		printerr("FAIL auto camera fought manual pause ", path)
-		ok = false
-	if gm:
-		gm.set_auto_camera_enabled(false)
-	camera.set("_manual_pause_left", 0.0)
-	var yaw_disabled: float = camera.get_yaw()
-	player.rotation.y = yaw_disabled + 0.9
-	Input.action_press("move_forward")
-	for _i in 40:
-		await physics_frame
-		player.rotation.y = yaw_disabled + 0.9
-	Input.action_release("move_forward")
-	if absf(wrapf(camera.get_yaw() - yaw_disabled, -PI, PI)) > deg_to_rad(2.0):
-		printerr("FAIL auto camera moved while disabled ", path)
-		ok = false
-	if gm:
-		gm.set_auto_camera_enabled(true)
 	if ok:
-		print("PASS auto camera ", path)
+		print("PASS orbit camera ", path)
 	scene.queue_free()
 	await process_frame
 	paused = false
@@ -300,3 +289,157 @@ func _check_game_manager() -> bool:
 		return false
 	print("PASS GameManager class/loot/buildings")
 	return true
+
+
+func _check_mouse_sensitivity_setting() -> bool:
+	var gm := root.get_node_or_null("GameManager")
+	if gm == null:
+		printerr("FAIL GameManager autoload")
+		return false
+	var path: String = gm.SETTINGS_PATH
+	var had_file := FileAccess.file_exists(path)
+	var backup := FileAccess.get_file_as_string(path) if had_file else ""
+	var previous: float = gm.mouse_sensitivity
+	var probe := 1.7 if not is_equal_approx(previous, 1.7) else 2.2
+	gm.set_mouse_sensitivity(probe)
+	gm.mouse_sensitivity = gm.MOUSE_SENSITIVITY_DEFAULT
+	gm.load_settings()
+	var ok: bool = is_equal_approx(gm.mouse_sensitivity, probe)
+	ok = ok and is_equal_approx(gm.MOUSE_SENSITIVITY_MIN, 0.2)
+	ok = ok and is_equal_approx(gm.MOUSE_SENSITIVITY_MAX, 3.0)
+	gm.set_mouse_sensitivity(0.0)
+	ok = ok and is_equal_approx(gm.mouse_sensitivity, 0.2)
+	gm.set_mouse_sensitivity(9.0)
+	ok = ok and is_equal_approx(gm.mouse_sensitivity, 3.0)
+	if had_file:
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		if file:
+			file.store_string(backup)
+			file.close()
+	elif FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	gm.mouse_sensitivity = previous
+	gm.load_settings()
+	if not ok:
+		printerr("FAIL mouse sensitivity was not saved")
+		return false
+	print("PASS mouse sensitivity setting")
+	return true
+
+
+func _check_pause_releases_cursor() -> bool:
+	var packed := load("res://scenes/village.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load village for pause cursor")
+		return false
+	paused = false
+	var gm := root.get_node_or_null("GameManager")
+	if gm:
+		gm.ui_busy = false
+		gm.is_dead = false
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	var camera := scene.get_node_or_null("CameraRig")
+	var headless := DisplayServer.get_name() == "headless"
+	if camera == null or camera.process_mode != Node.PROCESS_MODE_ALWAYS:
+		printerr("FAIL camera must keep processing while paused")
+		scene.queue_free()
+		await process_frame
+		return false
+	if not headless and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		printerr("FAIL gameplay did not capture mouse, mode=", Input.mouse_mode)
+		scene.queue_free()
+		await process_frame
+		return false
+	var pause_menu := scene.get_node_or_null("PauseMenu")
+	if pause_menu == null or not pause_menu.has_method("_open"):
+		printerr("FAIL pause menu missing")
+		scene.queue_free()
+		await process_frame
+		return false
+	pause_menu._open()
+	await process_frame
+	await process_frame
+	var ok := Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and paused
+	if not ok:
+		printerr("FAIL Esc pause did not free cursor, mode=", Input.mouse_mode, " paused=", paused)
+	pause_menu._resume_game()
+	await process_frame
+	await process_frame
+	if paused:
+		printerr("FAIL resume left the game paused")
+		ok = false
+	elif not headless and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		printerr("FAIL resume did not capture mouse, mode=", Input.mouse_mode)
+		ok = false
+	if ok:
+		print("PASS pause releases cursor")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	return ok
+
+
+func _check_enemy_combat_feedback() -> bool:
+	var packed := load("res://entities/enemy/enemy.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load enemy scene")
+		return false
+	var host := Node3D.new()
+	root.add_child(host)
+	var first := packed.instantiate() as Node3D
+	var second := packed.instantiate() as Node3D
+	host.add_child(first)
+	host.add_child(second)
+	await process_frame
+	var mesh_a := first.get_node("Mesh") as MeshInstance3D
+	var mesh_b := second.get_node("Mesh") as MeshInstance3D
+	var mat_a := mesh_a.get_active_material(0)
+	var mat_b := mesh_b.get_active_material(0)
+	var ok := mat_a != null and mat_b != null and mat_a != mat_b
+	if not ok:
+		printerr("FAIL enemy materials are still shared")
+	var hidden := first.get_node_or_null("HealthDisplay") as Node3D
+	ok = ok and hidden != null and not hidden.visible
+	if hidden != null and hidden.visible:
+		printerr("FAIL enemy health is visible before first hit")
+	first.receive_hit(1)
+	var std_a := mat_a as StandardMaterial3D
+	var std_b := mat_b as StandardMaterial3D
+	ok = ok and std_a != null and std_a.emission_enabled
+	ok = ok and std_b != null and not std_b.emission_enabled
+	if std_a == null or not std_a.emission_enabled:
+		printerr("FAIL hit enemy did not flash")
+	if std_b != null and std_b.emission_enabled:
+		printerr("FAIL hitting one enemy highlighted another")
+	await process_frame
+	var shown := first.get_node_or_null("HealthDisplay") as Node3D
+	var label := first.get_node_or_null("HealthDisplay/HealthLabel") as Label3D
+	ok = ok and shown != null and shown.visible
+	ok = ok and label != null and label.text == "2 / 3"
+	if shown == null or not shown.visible or label == null or label.text != "2 / 3":
+		printerr("FAIL enemy health did not appear after first hit")
+	var other_display := second.get_node_or_null("HealthDisplay") as Node3D
+	ok = ok and other_display != null and not other_display.visible
+	ok = ok and std_b != null and not std_b.emission_enabled
+	if std_b != null and std_b.emission_enabled:
+		printerr("FAIL hitting one enemy highlighted another")
+	var damage_label := host.get_node_or_null("DamageNumber") as Label3D
+	ok = ok and damage_label != null and damage_label.text == "1"
+	if damage_label == null or damage_label.text != "1":
+		printerr("FAIL damage number missing")
+	first.queue_free()
+	await process_frame
+	await process_frame
+	ok = ok and std_b != null and not std_b.emission_enabled
+	if std_b != null and std_b.emission_enabled:
+		printerr("FAIL highlight stuck after enemy died")
+	if ok:
+		print("PASS enemy combat feedback")
+	else:
+		printerr("FAIL enemy combat feedback")
+	host.queue_free()
+	await process_frame
+	return ok

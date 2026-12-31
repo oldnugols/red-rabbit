@@ -29,11 +29,6 @@ var _last_input_world: Vector3 = Vector3.ZERO
 var _debug_root: Node3D
 var _input_arrow: Node3D
 var _camera_arrow: Node3D
-var _move_locked: bool = false
-var _locked_forward: Vector3 = Vector3.FORWARD
-var _locked_right: Vector3 = Vector3.RIGHT
-var _locked_input: Vector2 = Vector2.ZERO
-var _locked_manual_serial: int = -1
 
 
 func _ready() -> void:
@@ -44,6 +39,7 @@ func _ready() -> void:
 	GameManager.health_changed.connect(_on_health_changed)
 	GameManager.class_changed.connect(_on_class_changed)
 	_camera_rig = get_tree().get_first_node_in_group("camera_rig")
+	_own_mesh_material()
 	_tint_by_class()
 	_setup_debug_markers()
 
@@ -77,17 +73,12 @@ func _physics_process(delta: float) -> void:
 
 func _camera_relative_direction(input_dir: Vector2) -> Vector3:
 	if input_dir.length() < 0.001:
-		_move_locked = false
-		_locked_input = Vector2.ZERO
 		return Vector3.ZERO
 	var forward := Vector3.FORWARD
 	var right := Vector3.RIGHT
-	var manual_serial := _locked_manual_serial
 	if _camera_rig and _camera_rig.has_method("get_flat_forward") and _camera_rig.has_method("get_flat_right"):
 		forward = _camera_rig.get_flat_forward()
 		right = _camera_rig.get_flat_right()
-		if _camera_rig.has_method("get_manual_rotate_serial"):
-			manual_serial = int(_camera_rig.get_manual_rotate_serial())
 	elif _camera_rig and _camera_rig.has_method("get_flat_basis"):
 		var basis_yaw: Basis = _camera_rig.get_flat_basis()
 		forward = -(basis_yaw.z)
@@ -96,15 +87,7 @@ func _camera_relative_direction(input_dir: Vector2) -> Vector3:
 		right.y = 0.0
 		forward = forward.normalized()
 		right = right.normalized()
-	var input_changed := not _locked_input.is_equal_approx(input_dir)
-	var manual_turned := manual_serial != _locked_manual_serial
-	if not _move_locked or input_changed or manual_turned:
-		_locked_forward = forward
-		_locked_right = right
-		_locked_input = input_dir
-		_locked_manual_serial = manual_serial
-		_move_locked = true
-	var direction := _locked_right * input_dir.x + _locked_forward * (-input_dir.y)
+	var direction := right * input_dir.x + forward * (-input_dir.y)
 	if direction.length() < 0.001:
 		return Vector3.ZERO
 	return direction.normalized()
@@ -119,7 +102,7 @@ func _apply_move(delta: float, direction: Vector3) -> void:
 		velocity.x = direction.x * GameManager.player_speed
 		velocity.z = direction.z * GameManager.player_speed
 		if direction.length() > 0.1:
-			var target_yaw := atan2(direction.x, direction.z)
+			var target_yaw := atan2(-direction.x, -direction.z)
 			rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-TURN_SPEED * delta))
 	velocity.y = 0.0
 	move_and_slide()
@@ -198,14 +181,18 @@ func _use_power_strike() -> void:
 
 
 func _use_dash() -> void:
-	_dash_dir = Vector3(sin(rotation.y), 0.0, cos(rotation.y))
+	_dash_dir = -global_transform.basis.z
+	_dash_dir.y = 0.0
+	_dash_dir = _dash_dir.normalized()
 	_dash_left = DASH_TIME
 
 
 func _use_shot() -> void:
 	var shot := PROJECTILE_SCENE.instantiate() as Area3D
 	get_parent().add_child(shot)
-	var forward := Vector3(sin(rotation.y), 0.0, cos(rotation.y))
+	var forward := -global_transform.basis.z
+	forward.y = 0.0
+	forward = forward.normalized()
 	shot.global_position = global_position + Vector3(0.0, 0.8, 0.0) + forward * 0.8
 	if shot.has_method("setup"):
 		shot.setup(forward, GameManager.player_damage)
@@ -277,7 +264,7 @@ func _setup_debug_markers() -> void:
 	nose_mesh.height = 0.32
 	nose.mesh = nose_mesh
 	nose.material_override = _debug_material(Color(1.0, 0.92, 0.35))
-	nose.position = Vector3(0.0, 1.38, 0.48)
+	nose.position = Vector3(0.0, 1.38, -0.48)
 	add_child(nose)
 
 	_debug_root = Node3D.new()
@@ -338,7 +325,7 @@ func _update_debug_markers() -> void:
 		_camera_rig = get_tree().get_first_node_in_group("camera_rig")
 	_debug_root.global_position = get_global_transform_interpolated().origin
 	_debug_root.global_rotation = Vector3.ZERO
-	_place_arrow(_input_arrow, _last_input_world, 1.05)
+	_place_arrow(_input_arrow, _last_input_world, 0.08)
 	var camera_forward := Vector3.ZERO
 	if _camera_rig and _camera_rig.has_method("get_flat_forward"):
 		camera_forward = _camera_rig.get_flat_forward()
@@ -356,6 +343,17 @@ func _place_arrow(arrow: Node3D, direction: Vector3, height: float) -> void:
 	flat = flat.normalized()
 	arrow.position = Vector3(0.0, height, 0.0)
 	arrow.look_at(arrow.global_position + flat, Vector3.UP)
+
+
+func _own_mesh_material() -> void:
+	var source := _mesh.get_active_material(0)
+	if source == null:
+		return
+	var unique := source.duplicate() as StandardMaterial3D
+	if unique == null:
+		return
+	unique.emission_enabled = false
+	_mesh.material_override = unique
 
 
 func _tint_by_class() -> void:
