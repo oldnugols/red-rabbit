@@ -17,6 +17,7 @@ var _dragging: bool = false
 
 
 func _ready() -> void:
+	add_to_group("camera_rig")
 	_camera.current = true
 	_apply_rig()
 
