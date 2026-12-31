@@ -25,6 +25,10 @@ var _flash_left: float = 0.0
 var _attack_damage: int = 1
 var _camera_rig: Node3D
 var _dash_dir: Vector3 = Vector3.FORWARD
+var _last_input_world: Vector3 = Vector3.ZERO
+var _debug_root: Node3D
+var _input_arrow: Node3D
+var _camera_arrow: Node3D
 
 
 func _ready() -> void:
@@ -36,6 +40,7 @@ func _ready() -> void:
 	GameManager.class_changed.connect(_on_class_changed)
 	_camera_rig = get_tree().get_first_node_in_group("camera_rig")
 	_tint_by_class()
+	_setup_debug_markers()
 
 
 func _physics_process(delta: float) -> void:
@@ -52,10 +57,8 @@ func _physics_process(delta: float) -> void:
 	_update_flash(delta)
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var basis_yaw := Basis.IDENTITY
-	if _camera_rig and _camera_rig.has_method("get_flat_basis"):
-		basis_yaw = _camera_rig.get_flat_basis()
-	var direction := (basis_yaw * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
+	var direction := _camera_relative_direction(input_dir)
+	_last_input_world = direction
 	_apply_move(delta, direction)
 	_update_prompt()
 
@@ -65,6 +68,19 @@ func _physics_process(delta: float) -> void:
 		_try_interact()
 	if Input.is_action_just_pressed("skill"):
 		_try_skill()
+
+
+func _camera_relative_direction(input_dir: Vector2) -> Vector3:
+	var direction := Vector3(input_dir.x, 0.0, input_dir.y)
+	if _camera_rig and _camera_rig.has_method("get_flat_forward") and _camera_rig.has_method("get_flat_right"):
+		var forward: Vector3 = _camera_rig.get_flat_forward()
+		var right: Vector3 = _camera_rig.get_flat_right()
+		direction = right * input_dir.x + forward * (-input_dir.y)
+	elif _camera_rig and _camera_rig.has_method("get_flat_basis"):
+		direction = _camera_rig.get_flat_basis() * Vector3(input_dir.x, 0.0, input_dir.y)
+	if direction.length() < 0.001:
+		return Vector3.ZERO
+	return direction.normalized()
 
 
 func _apply_move(delta: float, direction: Vector3) -> void:
@@ -218,6 +234,101 @@ func _update_flash(delta: float) -> void:
 		mat.emission = Color(1.0, 0.3, 0.3)
 	else:
 		mat.emission_enabled = false
+
+
+func _process(_delta: float) -> void:
+	_update_debug_markers()
+
+
+func _setup_debug_markers() -> void:
+	if not OS.is_debug_build():
+		return
+	var nose := MeshInstance3D.new()
+	nose.name = "DebugNose"
+	var nose_mesh := SphereMesh.new()
+	nose_mesh.radius = 0.16
+	nose_mesh.height = 0.32
+	nose.mesh = nose_mesh
+	nose.material_override = _debug_material(Color(1.0, 0.92, 0.35))
+	nose.position = Vector3(0.0, 1.38, 0.48)
+	add_child(nose)
+
+	_debug_root = Node3D.new()
+	_debug_root.name = "DebugDirs"
+	_debug_root.top_level = true
+	_debug_root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(_debug_root)
+	_input_arrow = _make_arrow("InputArrow", Color(0.2, 0.95, 0.35))
+	_camera_arrow = _make_arrow("CameraArrow", Color(0.25, 0.7, 1.0))
+	_debug_root.add_child(_input_arrow)
+	_debug_root.add_child(_camera_arrow)
+	GameManager.debug_dirs_changed.connect(_on_debug_dirs_changed)
+	_on_debug_dirs_changed(GameManager.debug_dirs_visible)
+
+
+func _make_arrow(arrow_name: String, color: Color) -> Node3D:
+	var arrow := Node3D.new()
+	arrow.name = arrow_name
+	var shaft := MeshInstance3D.new()
+	shaft.name = "Shaft"
+	var shaft_mesh := BoxMesh.new()
+	shaft_mesh.size = Vector3(0.12, 0.12, 1.35)
+	shaft.mesh = shaft_mesh
+	shaft.material_override = _debug_material(color)
+	shaft.position = Vector3(0.0, 0.0, -0.85)
+	arrow.add_child(shaft)
+	var head := MeshInstance3D.new()
+	head.name = "Head"
+	var head_mesh := BoxMesh.new()
+	head_mesh.size = Vector3(0.26, 0.26, 0.26)
+	head.mesh = head_mesh
+	head.material_override = _debug_material(color)
+	head.position = Vector3(0.0, 0.0, -1.62)
+	arrow.add_child(head)
+	return arrow
+
+
+func _debug_material(color: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	mat.disable_receive_shadows = true
+	return mat
+
+
+func _on_debug_dirs_changed(enabled: bool) -> void:
+	var nose := get_node_or_null("DebugNose") as Node3D
+	if nose:
+		nose.visible = enabled
+	if _debug_root:
+		_debug_root.visible = enabled
+
+
+func _update_debug_markers() -> void:
+	if _debug_root == null or not _debug_root.visible:
+		return
+	if _camera_rig == null:
+		_camera_rig = get_tree().get_first_node_in_group("camera_rig")
+	_debug_root.global_position = get_global_transform_interpolated().origin
+	_debug_root.global_rotation = Vector3.ZERO
+	_place_arrow(_input_arrow, _last_input_world, 1.05)
+	var camera_forward := Vector3.ZERO
+	if _camera_rig and _camera_rig.has_method("get_flat_forward"):
+		camera_forward = _camera_rig.get_flat_forward()
+	_place_arrow(_camera_arrow, camera_forward, 1.55)
+
+
+func _place_arrow(arrow: Node3D, direction: Vector3, height: float) -> void:
+	if arrow == null:
+		return
+	var flat := Vector3(direction.x, 0.0, direction.z)
+	if flat.length() < 0.05:
+		arrow.visible = false
+		return
+	arrow.visible = true
+	flat = flat.normalized()
+	arrow.position = Vector3(0.0, height, 0.0)
+	arrow.look_at(arrow.global_position + flat, Vector3.UP)
 
 
 func _tint_by_class() -> void:
