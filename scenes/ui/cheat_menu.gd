@@ -9,9 +9,15 @@ func _ready() -> void:
 	%VillageButton.pressed.connect(func() -> void: GameManager.go_to_village())
 	%DungeonButton.pressed.connect(func() -> void: GameManager.go_to_dungeon())
 	%KillButton.pressed.connect(_kill_all)
-	%UpgradeButton.pressed.connect(func() -> void: GameManager.set_village_upgraded(true))
+	%UpgradeButton.pressed.connect(func() -> void: GameManager.cheat_build_village())
 	%GodButton.pressed.connect(_toggle_god)
 	%SpawnButton.pressed.connect(_spawn_enemy)
+	%CoinsButton.pressed.connect(func() -> void: GameManager.add_coins(20))
+	%ShieldButton.pressed.connect(func() -> void: GameManager.cheat_set_class("shield"))
+	%WarriorButton.pressed.connect(func() -> void: GameManager.cheat_set_class("warrior"))
+	%RogueButton.pressed.connect(func() -> void: GameManager.cheat_set_class("rogue"))
+	%ArcherButton.pressed.connect(func() -> void: GameManager.cheat_set_class("archer"))
+	_refresh_god_button()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -28,11 +34,15 @@ func _kill_all() -> void:
 
 func _toggle_god() -> void:
 	GameManager.set_god_mode(not GameManager.god_mode)
+	_refresh_god_button()
+
+
+func _refresh_god_button() -> void:
 	%GodButton.text = "Бессмертие: вкл" if GameManager.god_mode else "Бессмертие: выкл"
 
 
 func _spawn_enemy() -> void:
-	var dungeon := get_tree().current_scene
+	var dungeon := get_parent()
 	if dungeon and dungeon.has_method("spawn_enemy"):
 		var player := get_tree().get_first_node_in_group("player") as Node3D
 		var pos := Vector3(0.0, 0.1, 0.0)
