@@ -20,7 +20,7 @@ func _ready() -> void:
 func prompt_text() -> String:
 	if _opened:
 		return "Сундук пуст"
-	return "E — открыть сундук"
+	return "F — открыть сундук"
 
 
 func interact(_player: Node) -> void:

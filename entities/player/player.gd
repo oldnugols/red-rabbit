@@ -29,6 +29,11 @@ var _last_input_world: Vector3 = Vector3.ZERO
 var _debug_root: Node3D
 var _input_arrow: Node3D
 var _camera_arrow: Node3D
+var _move_locked: bool = false
+var _locked_forward: Vector3 = Vector3.FORWARD
+var _locked_right: Vector3 = Vector3.RIGHT
+var _locked_input: Vector2 = Vector2.ZERO
+var _locked_manual_serial: int = -1
 
 
 func _ready() -> void:
@@ -71,13 +76,35 @@ func _physics_process(delta: float) -> void:
 
 
 func _camera_relative_direction(input_dir: Vector2) -> Vector3:
-	var direction := Vector3(input_dir.x, 0.0, input_dir.y)
+	if input_dir.length() < 0.001:
+		_move_locked = false
+		_locked_input = Vector2.ZERO
+		return Vector3.ZERO
+	var forward := Vector3.FORWARD
+	var right := Vector3.RIGHT
+	var manual_serial := _locked_manual_serial
 	if _camera_rig and _camera_rig.has_method("get_flat_forward") and _camera_rig.has_method("get_flat_right"):
-		var forward: Vector3 = _camera_rig.get_flat_forward()
-		var right: Vector3 = _camera_rig.get_flat_right()
-		direction = right * input_dir.x + forward * (-input_dir.y)
+		forward = _camera_rig.get_flat_forward()
+		right = _camera_rig.get_flat_right()
+		if _camera_rig.has_method("get_manual_rotate_serial"):
+			manual_serial = int(_camera_rig.get_manual_rotate_serial())
 	elif _camera_rig and _camera_rig.has_method("get_flat_basis"):
-		direction = _camera_rig.get_flat_basis() * Vector3(input_dir.x, 0.0, input_dir.y)
+		var basis_yaw: Basis = _camera_rig.get_flat_basis()
+		forward = -(basis_yaw.z)
+		right = basis_yaw.x
+		forward.y = 0.0
+		right.y = 0.0
+		forward = forward.normalized()
+		right = right.normalized()
+	var input_changed := not _locked_input.is_equal_approx(input_dir)
+	var manual_turned := manual_serial != _locked_manual_serial
+	if not _move_locked or input_changed or manual_turned:
+		_locked_forward = forward
+		_locked_right = right
+		_locked_input = input_dir
+		_locked_manual_serial = manual_serial
+		_move_locked = true
+	var direction := _locked_right * input_dir.x + _locked_forward * (-input_dir.y)
 	if direction.length() < 0.001:
 		return Vector3.ZERO
 	return direction.normalized()
