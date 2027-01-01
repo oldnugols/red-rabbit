@@ -1000,10 +1000,22 @@ func _check_save_and_class_reset() -> bool:
 	gm.damage_player(1)
 	ok = ok and gm.class_id == "rogue" and gm.coins == 0 and not gm.forge_built
 	ok = ok and gm.has_save()
+	gm.start_new_game()
+	await process_frame
+	await process_frame
+	ok = ok and not gm.has_class() and gm.coins == 0 and not gm.forge_built
+	var new_game_save: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	ok = ok and new_game_save is Dictionary and str(new_game_save.get("class_id", "x")) == ""
+	if gm.has_class():
+		printerr("FAIL new game kept the class")
 	gm.reset_class()
 	ok = ok and not gm.has_class()
 	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
 	ok = ok and saved is Dictionary and str(saved.get("class_id", "x")) == ""
+	var started_village := root.get_node_or_null("Village")
+	if started_village:
+		started_village.queue_free()
+		await process_frame
 	paused = false
 	gm.is_dead = false
 	gm.ui_busy = false

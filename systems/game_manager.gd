@@ -119,6 +119,12 @@ func enemy_stats(kind: String) -> Dictionary:
 
 
 func start_new_game() -> void:
+	_reset_run()
+	save_game()
+	go_to_village()
+
+
+func start_new_run() -> void:
 	var kept_class := class_id
 	if kept_class == "":
 		kept_class = _saved_class_id()

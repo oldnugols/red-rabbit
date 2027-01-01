@@ -51,7 +51,7 @@ text = "Новая игра"
 [node name="NewGameConfirm" type="ConfirmationDialog" parent="."]
 unique_name_in_owner = true
 title = "Новая игра"
-dialog_text = "Сохранение уже есть. Начать заново? Монеты и постройки сбросятся, класс останется."
+dialog_text = "Сохранение уже есть. Начать заново? Монеты, постройки и класс сбросятся."
 ok_button_text = "Начать"
 cancel_button_text = "Отмена"
 

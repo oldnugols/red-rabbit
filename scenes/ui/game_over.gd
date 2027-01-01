@@ -15,7 +15,7 @@ func _ready() -> void:
 
 func _on_restart() -> void:
 	get_tree().paused = false
-	GameManager.start_new_game()
+	GameManager.start_new_run()
 
 
 func _on_menu() -> void:
