@@ -7,7 +7,6 @@ const ATTACK_RECOVERY := 0.16
 const ATTACK_MOVE_SCALE := 0.38
 const POWER_ACTIVE_BONUS := 0.04
 const INTERACT_RANGE := 2.4
-const SKILL_COOLDOWN := 1.4
 const BLOCK_TIME := 1.3
 const DASH_TIME := 0.16
 const DASH_SPEED := 16.0
@@ -447,7 +446,8 @@ func _on_hitbox_area_entered(area: Area3D) -> void:
 	var owner_node := area.get_parent()
 	if owner_node and owner_node.has_method("receive_hit"):
 		owner_node.receive_hit(_attack_damage)
-		GameManager.request_hit_feedback(_attack_heavy or _attack_damage >= 2)
+		if owner_node.is_in_group("enemies"):
+			GameManager.request_hit_feedback(_attack_heavy or _attack_damage >= 2)
 
 
 func _try_interact() -> void:
@@ -468,7 +468,7 @@ func _try_skill() -> void:
 			_use_dash()
 		"archer":
 			_use_shot()
-	_skill_left = SKILL_COOLDOWN
+	_skill_left = GameManager.SKILL_COOLDOWN
 	GameManager.set_skill_cooldown(_skill_left)
 
 

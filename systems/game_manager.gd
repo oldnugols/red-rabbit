@@ -34,6 +34,7 @@ const HITSTOP_SCALE := 0.05
 const SHAKE_LIGHT := 0.28
 const SHAKE_HEAVY := 0.42
 const ROLL_COOLDOWN := 0.9
+const SKILL_COOLDOWN := 1.4
 
 var forge_cost: int = 12
 var infirmary_cost: int = 10
@@ -65,6 +66,7 @@ var debug_dirs_visible: bool = OS.is_debug_build()
 var mouse_sensitivity: float = MOUSE_SENSITIVITY_DEFAULT
 var lock_assist_enabled: bool = true
 var hitstop_active: bool = false
+var progress_loaded: bool = false
 
 var _classes: Dictionary = {}
 var _enemies: Dictionary = {}
@@ -86,7 +88,7 @@ func _process(_delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if not is_dead:
+		if progress_loaded and not is_dead:
 			save_game()
 
 
@@ -137,20 +139,23 @@ func continue_game() -> bool:
 
 
 func has_save() -> bool:
-	return FileAccess.file_exists(SAVE_PATH)
+	return not _read_save().is_empty()
 
 
 func go_to_village() -> void:
+	progress_loaded = true
 	_change_scene(VILLAGE_SCENE)
 
 
 func go_to_dungeon() -> void:
+	progress_loaded = true
 	_change_scene(DUNGEON_SCENE)
 
 
 func go_to_menu() -> void:
 	if not is_dead:
 		save_game()
+	progress_loaded = false
 	get_tree().paused = false
 	_change_scene(MENU_SCENE)
 
@@ -327,7 +332,7 @@ func _read_save() -> Dictionary:
 		if not FileAccess.file_exists(path):
 			continue
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-		if parsed is Dictionary and int(parsed.get("version", 0)) <= SAVE_VERSION:
+		if parsed is Dictionary and parsed.has("version") and int(parsed.get("version", 0)) <= SAVE_VERSION:
 			return parsed
 	return {}
 
@@ -466,6 +471,7 @@ func _on_player_died() -> void:
 		_set_class(kept_class)
 	is_dead = true
 	ui_busy = true
+	progress_loaded = false
 	save_game()
 	player_died.emit()
 	get_tree().paused = true

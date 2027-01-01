@@ -41,16 +41,16 @@ func _on_coins_changed(_amount: int) -> void:
 func _refresh() -> void:
 	%CoinsLabel.text = "Монеты: %d" % GameManager.coins
 	if GameManager.forge_built:
-		%ForgeButton.text = "Кузница построена (+1 урон)"
+		%ForgeButton.text = "Кузница построена (+%d урон)" % GameManager.forge_damage_bonus
 		%ForgeButton.disabled = true
 	else:
-		%ForgeButton.text = "Кузница — %d монет (+1 урон)" % GameManager.forge_cost
+		%ForgeButton.text = "Кузница — %d монет (+%d урон)" % [GameManager.forge_cost, GameManager.forge_damage_bonus]
 		%ForgeButton.disabled = false
 	if GameManager.infirmary_built:
-		%InfirmaryButton.text = "Лазарет построен (+2 макс. HP)"
+		%InfirmaryButton.text = "Лазарет построен (+%d макс. HP)" % GameManager.infirmary_health_bonus
 		%InfirmaryButton.disabled = true
 	else:
-		%InfirmaryButton.text = "Лазарет — %d монет (+2 макс. HP)" % GameManager.infirmary_cost
+		%InfirmaryButton.text = "Лазарет — %d монет (+%d макс. HP)" % [GameManager.infirmary_cost, GameManager.infirmary_health_bonus]
 		%InfirmaryButton.disabled = false
 	%StatusLabel.text = "Потрать добычу из подземелья на деревню"
 

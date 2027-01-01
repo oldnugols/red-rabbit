@@ -134,6 +134,7 @@ func receive_hit(amount: int) -> void:
 		_spawn_damage_number(dealt)
 		_apply_knockback()
 		_tween_pose(Vector3(1.1, 0.86, 0.94), 0.3, _mesh_rest_position + Vector3(0.0, 0.0, 0.12), 0.06)
+		_schedule_pose_restore()
 
 
 func _apply_knockback() -> void:
@@ -220,6 +221,19 @@ func _tween_pose(pose_scale: Vector3, rot_x: float, local_position: Vector3, dur
 	_pose_tween.tween_property(_mesh, "scale", pose_scale, maxf(duration, 0.04))
 	_pose_tween.tween_property(_mesh, "rotation:x", rot_x, maxf(duration, 0.04))
 	_pose_tween.tween_property(_mesh, "position", local_position, maxf(duration, 0.04))
+
+
+func _schedule_pose_restore() -> void:
+	var timer := get_tree().create_timer(0.18)
+	timer.timeout.connect(_restore_pose_if_alive)
+
+
+func _restore_pose_if_alive() -> void:
+	if not is_instance_valid(self) or not is_inside_tree():
+		return
+	if _health.is_dead():
+		return
+	_restore_pose()
 
 
 func _restore_pose() -> void:

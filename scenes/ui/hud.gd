@@ -58,7 +58,7 @@ func _on_skill(skill_name: String, cooldown_left: float) -> void:
 		_skill_bar.value = 0.0
 	elif cooldown_left > 0.05:
 		_skill.text = "Навык: %s (%.1f)" % [skill_name, cooldown_left]
-		_skill_bar.value = 1.0 - clampf(cooldown_left / 1.4, 0.0, 1.0)
+		_skill_bar.value = 1.0 - clampf(cooldown_left / GameManager.SKILL_COOLDOWN, 0.0, 1.0)
 	else:
 		_skill.text = "Навык: %s — Пробел" % skill_name
 		_skill_bar.value = 1.0

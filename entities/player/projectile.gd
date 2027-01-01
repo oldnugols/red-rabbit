@@ -34,4 +34,6 @@ func _on_area_entered(area: Area3D) -> void:
 	var owner_node := area.get_parent()
 	if owner_node and owner_node.has_method("receive_hit"):
 		owner_node.receive_hit(_damage)
+		if owner_node.is_in_group("enemies"):
+			GameManager.request_hit_feedback(_damage >= 2)
 		queue_free()

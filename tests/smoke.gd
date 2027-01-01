@@ -32,6 +32,7 @@ func _run() -> void:
 	failed = not await _check_roll_and_hitstop() or failed
 	failed = not await _check_enemy_windup() or failed
 	failed = not await _check_save_and_class_reset() or failed
+	failed = not await _check_review_fixes() or failed
 	_restore_settings(settings_path, had_settings, settings_backup)
 	_restore_save_files(save_backup)
 	quit(1 if failed else 0)
@@ -1006,15 +1007,170 @@ func _check_save_and_class_reset() -> bool:
 	paused = false
 	gm.is_dead = false
 	gm.ui_busy = false
-	var game_over := root.get_node_or_null("GameOver")
-	if game_over:
-		game_over.queue_free()
+	for _i in 4:
 		await process_frame
+		var game_over := root.get_node_or_null("GameOver")
+		if game_over:
+			game_over.queue_free()
+			await process_frame
+			break
+	paused = false
+	gm.is_dead = false
+	gm.ui_busy = false
 	if not ok:
 		printerr("FAIL save, death reset, or class reset")
 		return false
 	print("PASS save and class reset")
 	return true
+
+
+func _check_review_fixes() -> bool:
+	var gm := root.get_node_or_null("GameManager")
+	if gm == null:
+		printerr("FAIL GameManager for review fixes")
+		return false
+	gm.clear_save_file()
+	gm._reset_run()
+	gm.progress_loaded = false
+	gm.choose_class("warrior")
+	gm.add_coins(9)
+	gm.save_game()
+	var before := FileAccess.get_file_as_string("user://save.json")
+	gm._reset_run()
+	gm.progress_loaded = false
+	gm.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var after := FileAccess.get_file_as_string("user://save.json")
+	var ok := before == after and before.contains("warrior")
+	if not ok:
+		printerr("FAIL closing the menu overwrote the save")
+	gm.progress_loaded = true
+	gm.coins = 4
+	gm.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var saved_close: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	ok = ok and saved_close is Dictionary and int(saved_close.get("coins", -1)) == 4
+	if not (saved_close is Dictionary and int(saved_close.get("coins", -1)) == 4):
+		printerr("FAIL closing a loaded level did not save progress")
+	gm.progress_loaded = false
+
+	var packed := load("res://scenes/dungeon.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load dungeon for review fixes")
+		return false
+	paused = false
+	gm.ui_busy = false
+	gm.is_dead = false
+	gm.god_mode = true
+	gm.player_damage = 1
+	gm.heal_player_full()
+	var lock_was: bool = gm.lock_assist_enabled
+	gm.set_lock_assist_enabled(false)
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var leftover_over := root.get_node_or_null("GameOver")
+	if leftover_over:
+		leftover_over.queue_free()
+		await process_frame
+	paused = false
+	gm.is_dead = false
+	gm.ui_busy = false
+	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	var enemy := scene.get_node_or_null("Enemy") as Node3D
+	var chest := scene.get_node_or_null("LootChest") as Node3D
+	var camera := scene.get_node_or_null("CameraRig")
+	if player == null or enemy == null or chest == null:
+		printerr("FAIL review fix nodes")
+		scene.queue_free()
+		await process_frame
+		gm.set_lock_assist_enabled(lock_was)
+		return false
+	for node in get_nodes_in_group("enemies"):
+		if node != enemy:
+			node.queue_free()
+	await process_frame
+	player.global_position = Vector3(8.0, 0.1, 8.0)
+	enemy.receive_hit(1)
+	await process_frame
+	for _i in 24:
+		await process_frame
+		await physics_frame
+	var mesh := enemy.get_node_or_null("Mesh") as MeshInstance3D
+	ok = ok and mesh != null and mesh.scale.is_equal_approx(Vector3.ONE) and absf(mesh.rotation.x) < 0.05
+	if mesh == null or not mesh.scale.is_equal_approx(Vector3.ONE) or absf(mesh.rotation.x) >= 0.05:
+		printerr("FAIL enemy pose did not restore after hit, scale=", mesh.scale if mesh else Vector3.ZERO, " rot=", mesh.rotation.x if mesh else -1.0)
+
+	gm._restore_hitstop()
+	if camera and camera.has_method("get_trauma"):
+		camera.set("_trauma", 0.0)
+	enemy.global_position = Vector3(8.0, 0.1, -8.0)
+	player.global_position = chest.global_position + Vector3(0.0, 0.1, 1.15)
+	player.rotation.y = 0.0
+	if camera:
+		camera.set("_yaw", 0.0)
+		if camera.has_method("_apply_rig"):
+			camera._apply_rig()
+	await physics_frame
+	await _tap_action("attack")
+	var chest_hit := false
+	var hitbox := player.get_node_or_null("Hitbox") as Area3D
+	var chest_hurt := chest.get_node_or_null("Hurtbox") as Area3D
+	for _i in 20:
+		await physics_frame
+		if hitbox and chest_hurt and hitbox.monitoring and hitbox.overlaps_area(chest_hurt):
+			chest_hit = true
+			break
+	ok = ok and chest_hit
+	if not chest_hit:
+		printerr("FAIL chest attack did not reach the chest")
+	ok = ok and is_equal_approx(Engine.time_scale, 1.0) and not gm.hitstop_active
+	if camera and camera.has_method("get_trauma"):
+		ok = ok and float(camera.get_trauma()) <= 0.001
+	if not is_equal_approx(Engine.time_scale, 1.0) or gm.hitstop_active:
+		printerr("FAIL chest hit started hitstop")
+	if camera and camera.has_method("get_trauma") and float(camera.get_trauma()) > 0.001:
+		printerr("FAIL chest hit shook the camera")
+
+	gm._restore_hitstop()
+	if camera and camera.has_method("get_trauma"):
+		camera.set("_trauma", 0.0)
+	player.global_position = Vector3(8.0, 0.1, 8.0)
+	enemy.global_position = Vector3(0.0, 0.1, -2.0)
+	await physics_frame
+	var health := enemy.get_node_or_null("Health")
+	var health_before := int(health.get("current")) if health else -1
+	var shot := (load("res://entities/player/projectile.tscn") as PackedScene).instantiate() as Area3D
+	scene.add_child(shot)
+	var shot_from := enemy.global_position + Vector3(0.0, 0.75, 1.8)
+	var shot_to := enemy.global_position + Vector3(0.0, 0.75, 0.0)
+	shot.global_position = shot_from
+	if shot.has_method("setup"):
+		shot.setup(shot_to - shot_from, 1)
+	var arrow_hit := false
+	for _i in 20:
+		await physics_frame
+		if health and int(health.get("current")) < health_before:
+			arrow_hit = true
+			break
+	ok = ok and arrow_hit
+	if not arrow_hit:
+		printerr("FAIL arrow did not hit the enemy, health=", health.get("current") if health else -1)
+	ok = ok and gm.hitstop_active
+	if not gm.hitstop_active:
+		printerr("FAIL arrow hit did not start hitstop")
+	if camera and camera.has_method("get_trauma"):
+		ok = ok and float(camera.get_trauma()) > 0.0
+		if float(camera.get_trauma()) <= 0.0:
+			printerr("FAIL arrow hit did not shake the camera")
+	gm._restore_hitstop()
+	gm.set_lock_assist_enabled(lock_was)
+	gm.god_mode = false
+	if ok:
+		print("PASS review fixes")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	return ok
 
 
 func _tap_action(action: String) -> void:
