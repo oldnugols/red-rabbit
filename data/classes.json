@@ -1,0 +1,30 @@
+{
+  "shield": {
+    "title": "Щитоносец",
+    "health": 8,
+    "damage": 1,
+    "speed": 4.6,
+    "skill": "Блок щитом"
+  },
+  "warrior": {
+    "title": "Воин",
+    "health": 6,
+    "damage": 2,
+    "speed": 5.2,
+    "skill": "Мощный удар"
+  },
+  "rogue": {
+    "title": "Ловкач",
+    "health": 5,
+    "damage": 1,
+    "speed": 7.2,
+    "skill": "Рывок"
+  },
+  "archer": {
+    "title": "Стрелок",
+    "health": 5,
+    "damage": 1,
+    "speed": 5.4,
+    "skill": "Выстрел"
+  }
+}

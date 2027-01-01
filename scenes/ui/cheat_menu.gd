@@ -19,6 +19,7 @@ func _ready() -> void:
 	%ArcherButton.pressed.connect(func() -> void: GameManager.cheat_set_class("archer"))
 	%DebugDirsButton.pressed.connect(func() -> void: GameManager.toggle_debug_dirs())
 	%LockAssistButton.pressed.connect(func() -> void: GameManager.toggle_lock_assist())
+	%ResetClassButton.pressed.connect(func() -> void: GameManager.reset_class())
 	GameManager.debug_dirs_changed.connect(_on_debug_dirs_changed)
 	GameManager.lock_assist_changed.connect(_on_lock_assist_changed)
 	_refresh_god_button()

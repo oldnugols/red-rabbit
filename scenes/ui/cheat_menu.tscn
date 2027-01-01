@@ -94,3 +94,8 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Захват цели: вкл"
 
+[node name="ResetClassButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Сбросить класс"
+

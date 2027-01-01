@@ -44,7 +44,7 @@ text = "Настройки"
 [node name="ControlsHint" type="Label" parent="Panel/Center/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 16
-text = "WASD — ход, мышь — камера, F — действие, ЛКМ — удар"
+text = "WASD — ход, мышь — камера, F — действие, ЛКМ — удар, Shift — перекат"
 horizontal_alignment = 1
 
 [node name="MenuButton" type="Button" parent="Panel/Center/VBox"]

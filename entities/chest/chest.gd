@@ -16,6 +16,7 @@ var _debug_hurtbox: MeshInstance3D
 
 func _ready() -> void:
 	add_to_group("interactable")
+	coin_reward = GameManager.chest_reward
 	_refresh_label()
 	_setup_debug_hurtbox()
 
@@ -30,6 +31,7 @@ func interact(_player: Node) -> void:
 	if _opened:
 		return
 	_opened = true
+	coin_reward = GameManager.chest_reward
 	if is_mimic:
 		_reveal_mimic()
 		return

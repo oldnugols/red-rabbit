@@ -14,6 +14,8 @@ extends Node3D
 var _yaw: float = 0.0
 var _pitch: float = deg_to_rad(-12.0)
 var _distance: float = 4.6
+var _trauma: float = 0.0
+var _shake_time: float = 0.0
 
 
 func _ready() -> void:
@@ -56,8 +58,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pitch = clampf(_pitch - motion.screen_relative.y * sensitivity, deg_to_rad(-55.0), deg_to_rad(28.0))
 
 
+func add_trauma(amount: float) -> void:
+	_trauma = minf(_trauma + maxf(amount, 0.0), 1.0)
+
+
 func _process(delta: float) -> void:
 	_sync_mouse_mode()
+	var real_delta := delta
+	if Engine.time_scale > 0.001:
+		real_delta = delta / Engine.time_scale
+	_update_shake(real_delta)
 	if get_tree().paused:
 		return
 	var target := get_node_or_null(target_path) as Node3D
@@ -69,11 +79,12 @@ func _process(delta: float) -> void:
 	else:
 		var turn := Input.get_axis("camera_left", "camera_right")
 		if absf(turn) > 0.001:
-			_yaw += turn * 2.2 * GameManager.mouse_sensitivity * delta
+			_yaw += turn * 2.2 * GameManager.mouse_sensitivity * real_delta
 	var goal := target.get_global_transform_interpolated().origin + Vector3(0.0, focus_height, 0.0)
-	var weight := 1.0 - exp(-follow_rate * delta)
+	var weight := 1.0 - exp(-follow_rate * real_delta)
 	global_position = global_position.lerp(goal, weight)
 	_apply_rig()
+	_apply_shake()
 
 
 func _cycle_locked_target(step: int) -> bool:
@@ -100,6 +111,10 @@ func _aim_at_lock(lock_target: Node3D, delta: float) -> void:
 	var want_yaw := atan2(-flat.x, -flat.z)
 	var want_pitch := clampf(atan2(to_target.y, flat.length()), deg_to_rad(-55.0), deg_to_rad(28.0))
 	var blend := 1.0 - exp(-10.0 * delta)
+	var lock_delta := delta
+	if Engine.time_scale > 0.001:
+		lock_delta = delta / Engine.time_scale
+	blend = 1.0 - exp(-10.0 * lock_delta)
 	_yaw = lerp_angle(_yaw, want_yaw, blend)
 	_pitch = lerpf(_pitch, want_pitch, blend)
 
@@ -135,6 +150,29 @@ func _sync_mouse_mode() -> void:
 	var wanted := Input.MOUSE_MODE_VISIBLE if blocked else Input.MOUSE_MODE_CAPTURED
 	if Input.mouse_mode != wanted:
 		Input.mouse_mode = wanted
+
+
+func _update_shake(delta: float) -> void:
+	if _trauma <= 0.0:
+		_camera.h_offset = 0.0
+		_camera.v_offset = 0.0
+		return
+	_trauma = maxf(_trauma - 1.8 * delta, 0.0)
+	_shake_time += delta * 28.0
+
+
+func _apply_shake() -> void:
+	if _trauma <= 0.0:
+		_camera.h_offset = 0.0
+		_camera.v_offset = 0.0
+		return
+	var shake := _trauma * _trauma
+	_camera.h_offset = sin(_shake_time * 1.7) * 0.08 * shake
+	_camera.v_offset = sin(_shake_time * 2.2) * 0.06 * shake
+
+
+func get_trauma() -> float:
+	return _trauma
 
 
 func _apply_rig() -> void:

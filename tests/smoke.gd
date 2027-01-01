@@ -8,6 +8,7 @@ func _run() -> void:
 	var settings_path := "user://settings.cfg"
 	var had_settings := FileAccess.file_exists(settings_path)
 	var settings_backup := FileAccess.get_file_as_string(settings_path) if had_settings else ""
+	var save_backup := _backup_save_files()
 	var failed := false
 	failed = not await _check_scene("res://scenes/main_menu.tscn", "MAIN_MENU_READY") or failed
 	failed = not await _check_scene("res://scenes/village.tscn", "VILLAGE_READY") or failed
@@ -26,7 +27,13 @@ func _run() -> void:
 	failed = not await _check_attack_faces_camera() or failed
 	failed = not await _check_lock_assist() or failed
 	failed = not await _check_lock_release_rules() or failed
+	failed = not _check_balance_data() or failed
+	failed = not await _check_attack_phases() or failed
+	failed = not await _check_roll_and_hitstop() or failed
+	failed = not await _check_enemy_windup() or failed
+	failed = not await _check_save_and_class_reset() or failed
 	_restore_settings(settings_path, had_settings, settings_backup)
+	_restore_save_files(save_backup)
 	quit(1 if failed else 0)
 
 
@@ -72,6 +79,12 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and scene.get_node_or_null("Player/DebugDirs/InputArrow") != null
 		ok = ok and scene.get_node_or_null("Player/Hitbox/DebugHitShape") != null
 		ok = ok and scene.get_node_or_null("Hud/ControlsLabel") != null
+		ok = ok and scene.get_node_or_null("Hud/HealthBar") != null
+		ok = ok and scene.get_node_or_null("Hud/SkillBar") != null
+		ok = ok and scene.get_node_or_null("Hud/RollBar") != null
+		ok = ok and scene.get_node_or_null("CheatMenu/Panel/Scroll/VBox/ResetClassButton") != null
+		var controls := scene.get_node_or_null("Hud/ControlsLabel") as Label
+		ok = ok and controls != null and controls.text.contains("Shift")
 		ok = ok and scene.get_node_or_null("PauseMenu") != null
 		ok = ok and scene.get_node_or_null("PauseMenu/Panel/Center/VBox/SettingsButton") != null
 		ok = ok and scene.get_node_or_null("PauseMenu/SettingsMenu/Panel/Center/VBox/MouseSensitivitySlider") != null
@@ -91,9 +104,15 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and dungeon_camera != null and dungeon_camera.is_in_group("camera_rig")
 		ok = ok and dungeon_camera.physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_OFF
 		ok = ok and scene.get_node_or_null("CheatMenu/Panel/Scroll/VBox/LockAssistButton") != null
+		ok = ok and scene.get_node_or_null("Hud/HealthBar") != null
+		ok = ok and scene.get_node_or_null("Hud/RollBar") != null
 	elif path.ends_with("main_menu.tscn"):
-		ok = scene.get_node_or_null("Center/VBox/NewGameButton") != null
+		ok = scene.get_node_or_null("Center/VBox/ContinueButton") != null
+		ok = ok and scene.get_node_or_null("Center/VBox/NewGameButton") != null
 		ok = ok and scene.get_node_or_null("Center/VBox/SettingsButton") != null
+		ok = ok and scene.get_node_or_null("NewGameConfirm") != null
+		var continue_button := scene.get_node_or_null("Center/VBox/ContinueButton") as Button
+		ok = ok and continue_button != null and continue_button.disabled == not gm_has_save()
 		ok = ok and scene.get_node_or_null("SettingsMenu/Panel/Center/VBox/MouseSensitivitySlider") != null
 	elif path.ends_with("game_over.tscn"):
 		ok = scene.get_node_or_null("Center/VBox/RestartButton") != null
@@ -194,6 +213,7 @@ func _check_input_map() -> bool:
 	ok = ok and not _action_has_key("attack", KEY_F)
 	ok = ok and _action_has_key("lock_on", KEY_TAB)
 	ok = ok and not _action_has_mouse("lock_on", MOUSE_BUTTON_MIDDLE)
+	ok = ok and _action_has_key("roll", KEY_SHIFT)
 	if not ok:
 		printerr("FAIL input map remap Q/E camera, F interact, LMB attack")
 		return false
@@ -500,8 +520,10 @@ func _check_attack_faces_camera() -> bool:
 	var ok := face.dot(camera_forward) > 0.95
 	if not ok:
 		printerr("FAIL attack did not face camera, face=", face, " camera=", camera_forward)
-	for _i in 30:
+	for _i in 40:
 		await physics_frame
+		if player.has_method("get_attack_phase") and str(player.get_attack_phase()) == "none":
+			break
 	Input.action_press("move_left")
 	await physics_frame
 	player.rotation.y = atan2(-camera_forward.x, -camera_forward.z) + deg_to_rad(90.0)
@@ -721,6 +743,278 @@ func _check_lock_release_rules() -> bool:
 	await process_frame
 	paused = false
 	return ok
+
+
+func gm_has_save() -> bool:
+	var gm := root.get_node_or_null("GameManager")
+	return gm != null and gm.has_method("has_save") and bool(gm.has_save())
+
+
+func _backup_save_files() -> Dictionary:
+	var backup := {}
+	for path in ["user://save.json", "user://save.json.bak", "user://save.json.tmp"]:
+		backup[path] = FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else null
+	return backup
+
+
+func _restore_save_files(backup: Dictionary) -> void:
+	for path in backup.keys():
+		var value: Variant = backup[path]
+		if value == null:
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+		else:
+			var file := FileAccess.open(path, FileAccess.WRITE)
+			if file:
+				file.store_string(str(value))
+				file.close()
+
+
+func _check_balance_data() -> bool:
+	var gm := root.get_node_or_null("GameManager")
+	if gm == null:
+		printerr("FAIL GameManager for balance data")
+		return false
+	gm.load_balance()
+	gm._reset_run()
+	var player_data: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/player.json"))
+	var buildings: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/buildings.json"))
+	var enemies: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/enemies.json"))
+	var rewards: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/rewards.json"))
+	var ok := player_data is Dictionary and buildings is Dictionary and enemies is Dictionary and rewards is Dictionary
+	if ok:
+		ok = gm.default_health == int(player_data["health"])
+		ok = ok and gm.forge_cost == int(buildings["forge"]["cost"])
+		ok = ok and gm.chest_reward == int(rewards["chest"])
+		ok = ok and int(gm.enemy_stats("chaser").get("health", 0)) == int(enemies["chaser"]["health"])
+		ok = ok and int(gm.enemy_stats("brute").get("health", 0)) == 8
+	if not ok:
+		printerr("FAIL balance data is not read from data/")
+		return false
+	print("PASS balance data")
+	return true
+
+
+func _check_attack_phases() -> bool:
+	var packed := load("res://scenes/village.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load village for attack phases")
+		return false
+	paused = false
+	var gm := root.get_node_or_null("GameManager")
+	if gm:
+		gm.ui_busy = false
+		gm.is_dead = false
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	if player == null or not player.has_method("get_attack_phase"):
+		printerr("FAIL attack phase nodes")
+		scene.queue_free()
+		await process_frame
+		return false
+	await _tap_action("attack")
+	var mesh := player.get_node_or_null("Mesh") as MeshInstance3D
+	for _i in 4:
+		await process_frame
+		if mesh != null and mesh.scale.y < 0.95:
+			break
+	var ok := str(player.get_attack_phase()) == "windup" or str(player.get_attack_phase()) == "active"
+	ok = ok and player.scale == Vector3.ONE
+	ok = ok and mesh != null and mesh.scale.y < 0.95
+	if str(player.get_attack_phase()) == "windup":
+		ok = ok and not bool(player.is_hitbox_active())
+	if not ok:
+		printerr("FAIL attack windup phase, phase=", player.get_attack_phase(), " body=", player.scale, " mesh=", mesh.scale if mesh else Vector3.ZERO)
+	var saw_active := false
+	var start := player.global_position
+	Input.action_press("move_forward")
+	for _i in 24:
+		await physics_frame
+		if str(player.get_attack_phase()) == "active":
+			saw_active = true
+			ok = ok and bool(player.is_hitbox_active())
+			break
+	Input.action_release("move_forward")
+	ok = ok and saw_active
+	if not saw_active:
+		printerr("FAIL attack never entered active phase")
+	var queued := false
+	for _i in 24:
+		await physics_frame
+		if str(player.get_attack_phase()) == "recovery":
+			await _tap_action("attack")
+			queued = true
+			break
+	ok = ok and queued
+	var saw_second := false
+	for _i in 30:
+		await physics_frame
+		if queued and str(player.get_attack_phase()) == "windup":
+			saw_second = true
+			break
+	ok = ok and saw_second
+	if not queued or not saw_second:
+		printerr("FAIL recovery click was not queued into the next attack")
+	var moved := player.global_position.distance_to(start)
+	ok = ok and moved < 1.6
+	if moved >= 1.6:
+		printerr("FAIL attack did not slow movement, moved=", moved)
+	if ok:
+		print("PASS attack phases and queue")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	if gm:
+		gm._restore_hitstop()
+	return ok
+
+
+func _check_roll_and_hitstop() -> bool:
+	var packed := load("res://scenes/village.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load village for roll")
+		return false
+	paused = false
+	var gm := root.get_node_or_null("GameManager")
+	if gm:
+		gm.ui_busy = false
+		gm.is_dead = false
+		gm.god_mode = false
+		gm.heal_player_full()
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	var camera := scene.get_node_or_null("CameraRig")
+	if player == null or gm == null:
+		printerr("FAIL roll nodes")
+		scene.queue_free()
+		await process_frame
+		return false
+	var health_before: int = gm.player_health
+	await _tap_action("roll")
+	player.receive_hit(1)
+	var ok: bool = gm.player_health == health_before
+	if not ok:
+		printerr("FAIL roll did not grant invulnerability")
+	for _i in 24:
+		await physics_frame
+	gm.request_hitstop(0.06)
+	ok = ok and Engine.time_scale < 0.2
+	if camera and camera.has_method("add_trauma"):
+		camera.add_trauma(0.4)
+		ok = ok and float(camera.get_trauma()) > 0.0
+	var waited := 0.0
+	while waited < 0.12 and Engine.time_scale < 0.99:
+		await process_frame
+		waited += 0.02
+	# Hit-stop ends on real time inside GameManager.
+	for _i in 8:
+		await process_frame
+	ok = ok and is_equal_approx(Engine.time_scale, 1.0)
+	if not is_equal_approx(Engine.time_scale, 1.0):
+		printerr("FAIL hitstop did not restore time scale, scale=", Engine.time_scale)
+	if ok:
+		print("PASS roll invulnerability and hitstop")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	gm._restore_hitstop()
+	return ok
+
+
+func _check_enemy_windup() -> bool:
+	var packed := load("res://scenes/dungeon.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load dungeon for enemy windup")
+		return false
+	paused = false
+	var gm := root.get_node_or_null("GameManager")
+	if gm:
+		gm.ui_busy = false
+		gm.is_dead = false
+		gm.god_mode = false
+		gm.heal_player_full()
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var player := scene.get_node_or_null("Player") as Node3D
+	var enemy := scene.get_node_or_null("Enemy") as Node3D
+	if player == null or enemy == null or gm == null:
+		printerr("FAIL enemy windup nodes")
+		scene.queue_free()
+		await process_frame
+		return false
+	for node in get_nodes_in_group("enemies"):
+		if node != enemy:
+			node.queue_free()
+	await process_frame
+	player.global_position = Vector3(0.0, 0.1, 0.0)
+	enemy.global_position = Vector3(0.0, 0.1, -1.0)
+	var health_before: int = gm.player_health
+	await physics_frame
+	await physics_frame
+	var ok: bool = gm.player_health == health_before
+	if not ok:
+		printerr("FAIL enemy hit before windup finished")
+	var hit := false
+	for _i in 40:
+		await physics_frame
+		if gm.player_health < health_before:
+			hit = true
+			break
+	ok = ok and hit
+	if not hit:
+		printerr("FAIL enemy windup never dealt damage")
+	if ok:
+		print("PASS enemy attack windup")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	gm._restore_hitstop()
+	gm.heal_player_full()
+	return ok
+
+
+func _check_save_and_class_reset() -> bool:
+	var gm := root.get_node_or_null("GameManager")
+	if gm == null:
+		printerr("FAIL GameManager for save")
+		return false
+	gm.clear_save_file()
+	gm._reset_run()
+	gm.choose_class("rogue")
+	gm.add_coins(20)
+	gm.forge_built = true
+	gm.save_game()
+	gm._reset_run()
+	var ok: bool = gm.load_game()
+	ok = ok and gm.class_id == "rogue" and gm.coins == 20 and gm.forge_built
+	gm.player_health = 1
+	gm.damage_player(1)
+	ok = ok and gm.class_id == "rogue" and gm.coins == 0 and not gm.forge_built
+	ok = ok and gm.has_save()
+	gm.reset_class()
+	ok = ok and not gm.has_class()
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	ok = ok and saved is Dictionary and str(saved.get("class_id", "x")) == ""
+	paused = false
+	gm.is_dead = false
+	gm.ui_busy = false
+	var game_over := root.get_node_or_null("GameOver")
+	if game_over:
+		game_over.queue_free()
+		await process_frame
+	if not ok:
+		printerr("FAIL save, death reset, or class reset")
+		return false
+	print("PASS save and class reset")
+	return true
 
 
 func _tap_action(action: String) -> void:

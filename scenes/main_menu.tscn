@@ -38,10 +38,22 @@ theme_override_font_sizes/font_size = 42
 text = "Красная Королева"
 horizontal_alignment = 1
 
+[node name="ContinueButton" type="Button" parent="Center/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Продолжить"
+
 [node name="NewGameButton" type="Button" parent="Center/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Новая игра"
+
+[node name="NewGameConfirm" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+title = "Новая игра"
+dialog_text = "Сохранение уже есть. Начать заново? Монеты и постройки сбросятся, класс останется."
+ok_button_text = "Начать"
+cancel_button_text = "Отмена"
 
 [node name="SettingsButton" type="Button" parent="Center/VBox"]
 unique_name_in_owner = true

@@ -1,0 +1,10 @@
+{
+  "forge": {
+    "cost": 12,
+    "damage_bonus": 1
+  },
+  "infirmary": {
+    "cost": 10,
+    "health_bonus": 2
+  }
+}

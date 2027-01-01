@@ -1,39 +1,59 @@
 extends CharacterBody3D
 
 const TURN_SPEED := 12.0
-const ATTACK_TIME := 0.18
-const ATTACK_COOLDOWN := 0.35
+const ATTACK_WINDUP := 0.10
+const ATTACK_ACTIVE := 0.10
+const ATTACK_RECOVERY := 0.16
+const ATTACK_MOVE_SCALE := 0.38
+const POWER_ACTIVE_BONUS := 0.04
 const INTERACT_RANGE := 2.4
 const SKILL_COOLDOWN := 1.4
 const BLOCK_TIME := 1.3
 const DASH_TIME := 0.16
 const DASH_SPEED := 16.0
 const POWER_DAMAGE_BONUS := 2
+const ROLL_TIME := 0.28
+const ROLL_SPEED := 11.5
+const ROLL_COOLDOWN := 0.9
+const HURT_INVULN := 0.7
+const HURT_BLINK := 0.08
+const LOCK_BREAK_DISTANCE := 15.0
+const LOCK_OCCLUDE_TIME := 1.0
+const LOCK_RETARGET_DISTANCE := 15.0
 
 const PROJECTILE_SCENE := preload("res://entities/player/projectile.tscn")
 const DEBUG_SHAPES := preload("res://systems/debug_shapes.gd")
+
+enum AttackPhase { NONE, WINDUP, ACTIVE, RECOVERY }
 
 @onready var _mesh: MeshInstance3D = $Mesh
 @onready var _hitbox: Area3D = $Hitbox
 @onready var _hitbox_shape: CollisionShape3D = $Hitbox/CollisionShape3D
 
-var _attack_left: float = 0.0
-var _cooldown_left: float = 0.0
+var _attack_phase: AttackPhase = AttackPhase.NONE
+var _phase_left: float = 0.0
+var _attack_queued: bool = false
+var _attack_heavy: bool = false
 var _skill_left: float = 0.0
 var _block_left: float = 0.0
 var _dash_left: float = 0.0
+var _roll_left: float = 0.0
+var _roll_cooldown_left: float = 0.0
+var _roll_dir: Vector3 = Vector3.FORWARD
+var _trail_left: float = 0.0
+var _invuln_left: float = 0.0
+var _blink_left: float = 0.0
 var _flash_left: float = 0.0
 var _attack_damage: int = 1
 var _camera_rig: Node3D
 var _dash_dir: Vector3 = Vector3.FORWARD
 var _last_input_world: Vector3 = Vector3.ZERO
+var _mesh_rest_position: Vector3 = Vector3.ZERO
+var _pose_tween: Tween
 var _debug_root: Node3D
 var _input_arrow: Node3D
 var _camera_arrow: Node3D
 var _debug_hitbox: MeshInstance3D
-const LOCK_BREAK_DISTANCE := 15.0
-const LOCK_OCCLUDE_TIME := 1.0
-const LOCK_RETARGET_DISTANCE := 15.0
 
 var _hard_lock := false
 var _lock_target: Node3D
@@ -43,6 +63,8 @@ var _lock_occluded_for: float = 0.0
 
 func _ready() -> void:
 	add_to_group("player")
+	scale = Vector3.ONE
+	_mesh_rest_position = _mesh.position
 	_hitbox.monitoring = false
 	_hitbox_shape.disabled = true
 	_hitbox.area_entered.connect(_on_hitbox_area_entered)
@@ -62,11 +84,14 @@ func _physics_process(delta: float) -> void:
 		return
 	if _camera_rig == null:
 		_camera_rig = get_tree().get_first_node_in_group("camera_rig")
-	_cooldown_left = maxf(_cooldown_left - delta, 0.0)
 	_skill_left = maxf(_skill_left - delta, 0.0)
+	_roll_cooldown_left = maxf(_roll_cooldown_left - delta, 0.0)
 	GameManager.set_skill_cooldown(_skill_left)
+	GameManager.set_roll_cooldown(_roll_cooldown_left)
 	_update_attack(delta)
 	_update_block(delta)
+	_update_roll(delta)
+	_update_invuln(delta)
 	_update_flash(delta)
 	_update_lock_state()
 
@@ -80,6 +105,8 @@ func _physics_process(delta: float) -> void:
 		_toggle_hard_lock()
 	if Input.is_action_just_pressed("attack"):
 		_try_attack()
+	if Input.is_action_just_pressed("roll"):
+		_try_roll(direction)
 	if Input.is_action_just_pressed("interact"):
 		_try_interact()
 	if Input.is_action_just_pressed("skill"):
@@ -109,13 +136,19 @@ func _camera_relative_direction(input_dir: Vector2) -> Vector3:
 
 
 func _apply_move(delta: float, direction: Vector3) -> void:
-	if _dash_left > 0.0:
+	if _roll_left > 0.0:
+		velocity.x = _roll_dir.x * ROLL_SPEED
+		velocity.z = _roll_dir.z * ROLL_SPEED
+	elif _dash_left > 0.0:
 		_dash_left -= delta
 		velocity.x = _dash_dir.x * DASH_SPEED
 		velocity.z = _dash_dir.z * DASH_SPEED
 	else:
-		velocity.x = direction.x * GameManager.player_speed
-		velocity.z = direction.z * GameManager.player_speed
+		var speed := GameManager.player_speed
+		if _attack_phase == AttackPhase.WINDUP or _attack_phase == AttackPhase.RECOVERY:
+			speed *= ATTACK_MOVE_SCALE
+		velocity.x = direction.x * speed
+		velocity.z = direction.z * speed
 		var face_dir := direction
 		if _hard_lock and _lock_target_valid():
 			face_dir = _direction_to_lock()
@@ -127,19 +160,71 @@ func _apply_move(delta: float, direction: Vector3) -> void:
 
 
 func _try_attack() -> void:
-	if _cooldown_left > 0.0 or _attack_left > 0.0:
+	if _roll_left > 0.0:
 		return
+	if _attack_phase != AttackPhase.NONE:
+		if _attack_phase == AttackPhase.RECOVERY or _attack_phase == AttackPhase.WINDUP or _attack_phase == AttackPhase.ACTIVE:
+			_attack_queued = true
+		return
+	_begin_attack(GameManager.player_damage, false)
+
+
+func _begin_attack(damage: int, heavy: bool) -> void:
 	_face_attack_direction()
-	_start_attack(GameManager.player_damage, ATTACK_TIME)
-
-
-func _start_attack(damage: int, duration: float) -> void:
 	_attack_damage = damage
-	_attack_left = duration
-	_cooldown_left = ATTACK_COOLDOWN
-	_hitbox.monitoring = true
-	_hitbox_shape.disabled = false
-	_mesh.scale = Vector3(1.15, 0.9, 1.15)
+	_attack_heavy = heavy
+	_attack_queued = false
+	_attack_phase = AttackPhase.WINDUP
+	_phase_left = ATTACK_WINDUP
+	_set_hitbox_active(false)
+	_tween_pose(Vector3(1.12, 0.78, 1.05), 0.32, _mesh_rest_position + Vector3(0.0, 0.0, 0.12), 0.05)
+
+
+func _update_attack(delta: float) -> void:
+	if _attack_phase == AttackPhase.NONE:
+		return
+	_phase_left -= delta
+	if _phase_left > 0.0:
+		return
+	match _attack_phase:
+		AttackPhase.WINDUP:
+			_attack_phase = AttackPhase.ACTIVE
+			_phase_left = ATTACK_ACTIVE + (POWER_ACTIVE_BONUS if _attack_heavy else 0.0)
+			_set_hitbox_active(true)
+			_tween_pose(Vector3(0.88, 1.08, 1.28), -0.24, _mesh_rest_position + Vector3(0.0, 0.0, -0.16), 0.06)
+		AttackPhase.ACTIVE:
+			_attack_phase = AttackPhase.RECOVERY
+			_phase_left = ATTACK_RECOVERY
+			_set_hitbox_active(false)
+			_tween_pose(Vector3.ONE, 0.0, _mesh_rest_position, ATTACK_RECOVERY)
+		AttackPhase.RECOVERY:
+			_attack_phase = AttackPhase.NONE
+			_restore_pose()
+			if _attack_queued and _roll_left <= 0.0:
+				_begin_attack(GameManager.player_damage, false)
+		_:
+			_attack_phase = AttackPhase.NONE
+
+
+func _set_hitbox_active(active: bool) -> void:
+	_hitbox.monitoring = active
+	_hitbox_shape.disabled = not active
+
+
+func get_attack_phase() -> String:
+	match _attack_phase:
+		AttackPhase.WINDUP:
+			return "windup"
+		AttackPhase.ACTIVE:
+			return "active"
+		AttackPhase.RECOVERY:
+			return "recovery"
+		_:
+			return "none"
+
+
+func is_hitbox_active() -> bool:
+	return _attack_phase == AttackPhase.ACTIVE and _hitbox.monitoring
 
 
 func _face_attack_direction() -> void:
@@ -358,20 +443,11 @@ func _camera_flat_forward() -> Vector3:
 	return forward.normalized()
 
 
-func _update_attack(delta: float) -> void:
-	if _attack_left <= 0.0:
-		return
-	_attack_left -= delta
-	if _attack_left <= 0.0:
-		_hitbox.monitoring = false
-		_hitbox_shape.disabled = true
-		_mesh.scale = Vector3.ONE
-
-
 func _on_hitbox_area_entered(area: Area3D) -> void:
 	var owner_node := area.get_parent()
 	if owner_node and owner_node.has_method("receive_hit"):
 		owner_node.receive_hit(_attack_damage)
+		GameManager.request_hit_feedback(_attack_heavy or _attack_damage >= 2)
 
 
 func _try_interact() -> void:
@@ -381,7 +457,7 @@ func _try_interact() -> void:
 
 
 func _try_skill() -> void:
-	if _skill_left > 0.0 or not GameManager.has_class():
+	if _skill_left > 0.0 or not GameManager.has_class() or _roll_left > 0.0:
 		return
 	match GameManager.class_id:
 		"shield":
@@ -396,10 +472,70 @@ func _try_skill() -> void:
 	GameManager.set_skill_cooldown(_skill_left)
 
 
+func _try_roll(direction: Vector3) -> void:
+	if _roll_left > 0.0 or _roll_cooldown_left > 0.0:
+		return
+	_cancel_attack()
+	_roll_dir = direction
+	if _roll_dir.length() < 0.1:
+		_roll_dir = -global_transform.basis.z
+		_roll_dir.y = 0.0
+		_roll_dir = _roll_dir.normalized()
+	_roll_left = ROLL_TIME
+	_roll_cooldown_left = ROLL_COOLDOWN
+	_invuln_left = maxf(_invuln_left, ROLL_TIME)
+	GameManager.set_roll_cooldown(_roll_cooldown_left)
+	_tween_pose(Vector3(1.28, 0.52, 1.28), 0.0, _mesh_rest_position, 0.06)
+	_spawn_roll_trail()
+
+
+func _update_roll(delta: float) -> void:
+	if _roll_left <= 0.0:
+		return
+	_roll_left -= delta
+	_trail_left -= delta
+	if _trail_left <= 0.0:
+		_spawn_roll_trail()
+		_trail_left = 0.05
+	if _roll_left <= 0.0:
+		_roll_left = 0.0
+		_restore_pose()
+
+
+func _spawn_roll_trail() -> void:
+	var ghost := MeshInstance3D.new()
+	ghost.name = "RollTrail"
+	var mesh := CapsuleMesh.new()
+	mesh.radius = 0.32
+	mesh.height = 1.2
+	ghost.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.95, 0.45, 0.35, 0.35)
+	ghost.material_override = mat
+	var host := get_parent()
+	if host == null:
+		return
+	host.add_child(ghost)
+	ghost.global_transform = Transform3D(Basis.IDENTITY, _mesh.global_position)
+	ghost.scale = Vector3(1.15, 0.7, 1.15)
+	var tween := ghost.create_tween()
+	tween.tween_property(mat, "albedo_color:a", 0.0, 0.22)
+	tween.tween_callback(ghost.queue_free)
+
+
+func _cancel_attack() -> void:
+	_attack_phase = AttackPhase.NONE
+	_phase_left = 0.0
+	_attack_queued = false
+	_set_hitbox_active(false)
+
+
 func _use_block() -> void:
 	_block_left = BLOCK_TIME
 	GameManager.set_blocking(true)
-	_mesh.scale = Vector3(1.25, 1.05, 1.25)
+	_tween_pose(Vector3(1.25, 1.05, 1.25), 0.0, _mesh_rest_position, 0.08)
 
 
 func _update_block(delta: float) -> void:
@@ -408,12 +544,14 @@ func _update_block(delta: float) -> void:
 	_block_left -= delta
 	if _block_left <= 0.0:
 		GameManager.set_blocking(false)
-		_mesh.scale = Vector3.ONE
+		if _attack_phase == AttackPhase.NONE and _roll_left <= 0.0:
+			_restore_pose()
 
 
 func _use_power_strike() -> void:
-	_face_attack_direction()
-	_start_attack(GameManager.player_damage + POWER_DAMAGE_BONUS, ATTACK_TIME + 0.08)
+	if _attack_phase != AttackPhase.NONE:
+		return
+	_begin_attack(GameManager.player_damage + POWER_DAMAGE_BONUS, true)
 
 
 func _use_dash() -> void:
@@ -459,18 +597,39 @@ func _update_prompt() -> void:
 
 
 func receive_hit(amount: int) -> void:
-	if _dash_left > 0.0:
+	if _dash_left > 0.0 or _roll_left > 0.0 or _invuln_left > 0.0:
 		return
+	var before := GameManager.player_health
 	GameManager.damage_player(amount)
-	_flash_left = 0.15
+	if GameManager.player_health < before:
+		_invuln_left = HURT_INVULN
+		_flash_left = 0.12
+		_tween_pose(Vector3(1.08, 0.9, 0.92), 0.38, _mesh_rest_position + Vector3(0.0, 0.0, 0.18), 0.08)
+		GameManager.request_hit_feedback(amount >= 2)
 
 
 func _on_health_changed(_current: int, _maximum: int) -> void:
-	_flash_left = 0.15
+	pass
 
 
 func _on_class_changed(_class_id: String) -> void:
 	_tint_by_class()
+
+
+func _update_invuln(delta: float) -> void:
+	if _invuln_left <= 0.0:
+		_mesh.visible = true
+		return
+	_invuln_left -= delta
+	_blink_left -= delta
+	if _blink_left <= 0.0:
+		_mesh.visible = not _mesh.visible
+		_blink_left = HURT_BLINK
+	if _invuln_left <= 0.0:
+		_invuln_left = 0.0
+		_mesh.visible = true
+		if _attack_phase == AttackPhase.NONE and _roll_left <= 0.0:
+			_restore_pose()
 
 
 func _update_flash(delta: float) -> void:
@@ -482,9 +641,23 @@ func _update_flash(delta: float) -> void:
 		return
 	if _flash_left > 0.0:
 		mat.emission_enabled = true
-		mat.emission = Color(1.0, 0.3, 0.3)
+		mat.emission = Color(1.0, 0.35, 0.3)
 	else:
 		mat.emission_enabled = false
+
+
+func _tween_pose(pose_scale: Vector3, rot_x: float, local_position: Vector3, duration: float) -> void:
+	if _pose_tween and _pose_tween.is_valid():
+		_pose_tween.kill()
+	_pose_tween = create_tween()
+	_pose_tween.set_parallel(true)
+	_pose_tween.tween_property(_mesh, "scale", pose_scale, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_pose_tween.tween_property(_mesh, "rotation:x", rot_x, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_pose_tween.tween_property(_mesh, "position", local_position, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _restore_pose() -> void:
+	_tween_pose(Vector3.ONE, 0.0, _mesh_rest_position, 0.08)
 
 
 func _process(_delta: float) -> void:
@@ -561,7 +734,7 @@ func _on_debug_dirs_changed(enabled: bool) -> void:
 
 func _update_debug_markers() -> void:
 	if _debug_hitbox and _debug_hitbox.visible:
-		DEBUG_SHAPES.set_alpha(_debug_hitbox, 0.62 if _attack_left > 0.0 else 0.34)
+		DEBUG_SHAPES.set_alpha(_debug_hitbox, 0.62 if is_hitbox_active() else 0.34)
 	if _debug_root == null or not _debug_root.visible:
 		return
 	if _camera_rig == null:

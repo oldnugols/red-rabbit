@@ -2,18 +2,27 @@ extends CharacterBody3D
 
 const COIN_SCENE := preload("res://entities/loot/coin_pickup.tscn")
 const DEBUG_SHAPES := preload("res://systems/debug_shapes.gd")
+const FLASH_TIME := 0.08
+const KNOCKBACK_TIME := 0.18
+const KNOCKBACK_SPEED := 7.5
 
+@export var enemy_kind: String = "chaser"
 @export var speed: float = 2.6
 @export var detect_range: float = 12.0
 @export var hit_range: float = 1.3
 @export var hit_cooldown: float = 0.9
 @export var hit_damage: int = 1
 @export var coin_drop: int = 3
+@export var windup_time: float = 0.28
+@export var knockback_scale: float = 1.0
 
 @onready var _health: Health = $Health
 @onready var _mesh: MeshInstance3D = $Mesh
 
 var _hit_cooldown: float = 0.0
+var _windup_left: float = 0.0
+var _knockback_left: float = 0.0
+var _knockback_dir: Vector3 = Vector3.ZERO
 var _flash_left: float = 0.0
 var _mat: StandardMaterial3D
 var _health_revealed: bool = false
@@ -21,15 +30,36 @@ var _health_display: Node3D
 var _health_label: Label3D
 var _health_fill: MeshInstance3D
 var _debug_hurtbox: MeshInstance3D
+var _mesh_rest_position: Vector3 = Vector3.ZERO
+var _pose_tween: Tween
 
 
 func _ready() -> void:
 	add_to_group("enemies")
+	scale = Vector3.ONE
+	_mesh_rest_position = _mesh.position
+	_apply_balance()
 	_own_mesh_material()
 	_build_health_display()
 	_health.died.connect(_on_died)
 	_health.damaged.connect(_on_damaged)
 	_setup_debug_hurtbox()
+
+
+func _apply_balance() -> void:
+	var stats: Dictionary = GameManager.enemy_stats(enemy_kind)
+	if stats.is_empty():
+		return
+	speed = float(stats.get("speed", speed))
+	detect_range = float(stats.get("detect_range", detect_range))
+	hit_range = float(stats.get("hit_range", hit_range))
+	hit_cooldown = float(stats.get("hit_cooldown", hit_cooldown))
+	hit_damage = int(stats.get("damage", hit_damage))
+	coin_drop = int(stats.get("coins", coin_drop))
+	windup_time = float(stats.get("windup", windup_time))
+	knockback_scale = float(stats.get("knockback", knockback_scale))
+	_health.max_health = int(stats.get("health", _health.max_health))
+	_health.current = _health.max_health
 
 
 func _physics_process(delta: float) -> void:
@@ -39,9 +69,27 @@ func _physics_process(delta: float) -> void:
 	if player == null or _health.is_dead() or GameManager.is_dead:
 		velocity = Vector3.ZERO
 		return
+	if _knockback_left > 0.0:
+		_knockback_left -= delta
+		velocity.x = _knockback_dir.x * KNOCKBACK_SPEED * knockback_scale
+		velocity.z = _knockback_dir.z * KNOCKBACK_SPEED * knockback_scale
+		velocity.y = 0.0
+		move_and_slide()
+		return
 	var to_player := player.global_position - global_position
 	to_player.y = 0.0
 	var distance := to_player.length()
+	if _windup_left > 0.0:
+		_windup_left -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y = 0.0
+		if distance > 0.05:
+			rotation.y = atan2(to_player.x, to_player.z)
+		move_and_slide()
+		if _windup_left <= 0.0:
+			_finish_windup(player, distance)
+		return
 	if distance < detect_range and distance > 0.05:
 		var direction := to_player.normalized()
 		velocity.x = direction.x * speed
@@ -53,8 +101,22 @@ func _physics_process(delta: float) -> void:
 	velocity.y = 0.0
 	move_and_slide()
 	if distance <= hit_range and _hit_cooldown <= 0.0 and player.has_method("receive_hit"):
-		_hit_cooldown = hit_cooldown
+		_start_windup()
+
+
+func _start_windup() -> void:
+	_windup_left = windup_time
+	_tween_pose(Vector3(1.16, 0.78, 1.08), 0.34, _mesh_rest_position + Vector3(0.0, 0.0, 0.1), windup_time * 0.7)
+
+
+func _finish_windup(player: Node3D, distance: float) -> void:
+	_hit_cooldown = hit_cooldown
+	_tween_pose(Vector3(0.9, 1.05, 1.22), -0.22, _mesh_rest_position + Vector3(0.0, 0.0, -0.12), 0.08)
+	if distance <= hit_range + 0.25 and player.has_method("receive_hit"):
 		player.receive_hit(hit_damage)
+	var tween := create_tween()
+	tween.tween_interval(0.1)
+	tween.tween_callback(_restore_pose)
 
 
 func _process(_delta: float) -> void:
@@ -70,6 +132,22 @@ func receive_hit(amount: int) -> void:
 	if dealt > 0:
 		_reveal_health()
 		_spawn_damage_number(dealt)
+		_apply_knockback()
+		_tween_pose(Vector3(1.1, 0.86, 0.94), 0.3, _mesh_rest_position + Vector3(0.0, 0.0, 0.12), 0.06)
+
+
+func _apply_knockback() -> void:
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if player == null:
+		return
+	var away := global_position - player.global_position
+	away.y = 0.0
+	if away.length() < 0.05:
+		away = global_transform.basis.z
+		away.y = 0.0
+	_knockback_dir = away.normalized()
+	_knockback_left = KNOCKBACK_TIME
+	_windup_left = 0.0
 
 
 func kill_now() -> void:
@@ -77,7 +155,7 @@ func kill_now() -> void:
 
 
 func _on_damaged(current: int, maximum: int) -> void:
-	_flash_left = 0.12
+	_flash_left = FLASH_TIME
 	_set_flash(true)
 	if _health_revealed:
 		_refresh_health_display(current, maximum)
@@ -131,7 +209,23 @@ func _set_flash(enabled: bool) -> void:
 	if _mat == null:
 		return
 	_mat.emission_enabled = enabled
-	_mat.emission = Color(1.0, 0.85, 0.2)
+	_mat.emission = Color(1.0, 1.0, 1.0)
+
+
+func _tween_pose(pose_scale: Vector3, rot_x: float, local_position: Vector3, duration: float) -> void:
+	if _pose_tween and _pose_tween.is_valid():
+		_pose_tween.kill()
+	_pose_tween = create_tween()
+	_pose_tween.set_parallel(true)
+	_pose_tween.tween_property(_mesh, "scale", pose_scale, maxf(duration, 0.04))
+	_pose_tween.tween_property(_mesh, "rotation:x", rot_x, maxf(duration, 0.04))
+	_pose_tween.tween_property(_mesh, "position", local_position, maxf(duration, 0.04))
+
+
+func _restore_pose() -> void:
+	if not is_instance_valid(_mesh):
+		return
+	_tween_pose(Vector3.ONE, 0.0, _mesh_rest_position, 0.1)
 
 
 func _build_health_display() -> void:

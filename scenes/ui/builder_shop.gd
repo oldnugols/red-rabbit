@@ -44,13 +44,13 @@ func _refresh() -> void:
 		%ForgeButton.text = "Кузница построена (+1 урон)"
 		%ForgeButton.disabled = true
 	else:
-		%ForgeButton.text = "Кузница — %d монет (+1 урон)" % GameManager.FORGE_COST
+		%ForgeButton.text = "Кузница — %d монет (+1 урон)" % GameManager.forge_cost
 		%ForgeButton.disabled = false
 	if GameManager.infirmary_built:
 		%InfirmaryButton.text = "Лазарет построен (+2 макс. HP)"
 		%InfirmaryButton.disabled = true
 	else:
-		%InfirmaryButton.text = "Лазарет — %d монет (+2 макс. HP)" % GameManager.INFIRMARY_COST
+		%InfirmaryButton.text = "Лазарет — %d монет (+2 макс. HP)" % GameManager.infirmary_cost
 		%InfirmaryButton.disabled = false
 	%StatusLabel.text = "Потрать добычу из подземелья на деревню"
 
