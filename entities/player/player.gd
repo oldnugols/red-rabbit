@@ -10,7 +10,6 @@ const INTERACT_RANGE := 2.4
 const BLOCK_TIME := 1.3
 const DASH_TIME := 0.16
 const DASH_SPEED := 16.0
-const POWER_DAMAGE_BONUS := 2
 const ROLL_TIME := 0.28
 const ROLL_SPEED := 11.5
 const ROLL_COOLDOWN := 0.9
@@ -22,6 +21,14 @@ const LOCK_RETARGET_DISTANCE := 15.0
 
 const PROJECTILE_SCENE := preload("res://entities/player/projectile.tscn")
 const DEBUG_SHAPES := preload("res://systems/debug_shapes.gd")
+const PHASE_SHADER := preload("res://entities/player/phase_afterimage.gdshader")
+
+@export var phase_interval: float = 0.04
+@export var phase_life: float = 0.3
+@export var phase_color: Color = Color(0.42, 0.36, 0.95)
+@export var phase_alpha: float = 0.42
+@export var phase_rim_color: Color = Color(0.78, 0.86, 1.0)
+@export var phase_body_alpha: float = 0.55
 
 enum AttackPhase { NONE, WINDUP, ACTIVE, RECOVERY }
 
@@ -43,7 +50,7 @@ var _trail_left: float = 0.0
 var _invuln_left: float = 0.0
 var _blink_left: float = 0.0
 var _flash_left: float = 0.0
-var _attack_damage: int = 1
+var _attack_damage: int = 10
 var _camera_rig: Node3D
 var _dash_dir: Vector3 = Vector3.FORWARD
 var _last_input_world: Vector3 = Vector3.ZERO
@@ -54,10 +61,16 @@ var _input_arrow: Node3D
 var _camera_arrow: Node3D
 var _debug_hitbox: MeshInstance3D
 
+var _stone_hold_blocked: bool = false
 var _hard_lock := false
 var _lock_target: Node3D
 var _lock_marker: MeshInstance3D
 var _lock_occluded_for: float = 0.0
+var _conceal_label: Label3D
+var _phase_ghost_left: float = 0.0
+var _phase_active: bool = false
+var _phase_audio: AudioStreamPlayer
+var _phase_shell: MeshInstance3D
 
 
 func _ready() -> void:
@@ -74,12 +87,16 @@ func _ready() -> void:
 	_tint_by_class()
 	_setup_debug_markers()
 	_setup_lock_marker()
+	_setup_conceal_label()
 	GameManager.lock_assist_changed.connect(_on_lock_assist_changed)
+	GameManager.return_stone_interrupted.connect(_on_return_stone_interrupted)
+	GameManager.conceal_changed.connect(_on_conceal_changed)
 
 
 func _physics_process(delta: float) -> void:
 	if GameManager.is_dead or GameManager.ui_busy:
 		velocity = Vector3.ZERO
+		_cancel_return_stone_hold()
 		return
 	if _camera_rig == null:
 		_camera_rig = get_tree().get_first_node_in_group("camera_rig")
@@ -110,6 +127,7 @@ func _physics_process(delta: float) -> void:
 		_try_interact()
 	if Input.is_action_just_pressed("skill"):
 		_try_skill()
+	_update_return_stone(delta)
 
 
 func _camera_relative_direction(input_dir: Vector2) -> Vector3:
@@ -140,8 +158,12 @@ func _apply_move(delta: float, direction: Vector3) -> void:
 		velocity.z = _roll_dir.z * ROLL_SPEED
 	elif _dash_left > 0.0:
 		_dash_left -= delta
-		velocity.x = _dash_dir.x * DASH_SPEED
-		velocity.z = _dash_dir.z * DASH_SPEED
+		var dash_speed := GameManager.class_float("dash_speed", DASH_SPEED)
+		velocity.x = _dash_dir.x * dash_speed
+		velocity.z = _dash_dir.z * dash_speed
+		_update_phase_dash(delta)
+		if _dash_left <= 0.0:
+			_end_phase_dash()
 	else:
 		var speed := GameManager.player_speed
 		if _attack_phase == AttackPhase.WINDUP or _attack_phase == AttackPhase.RECOVERY:
@@ -165,6 +187,7 @@ func _try_attack() -> void:
 		if _attack_phase == AttackPhase.RECOVERY or _attack_phase == AttackPhase.WINDUP or _attack_phase == AttackPhase.ACTIVE:
 			_attack_queued = true
 		return
+	GameManager.end_conceal()
 	_begin_attack(GameManager.player_damage, false)
 
 
@@ -174,7 +197,7 @@ func _begin_attack(damage: int, heavy: bool) -> void:
 	_attack_heavy = heavy
 	_attack_queued = false
 	_attack_phase = AttackPhase.WINDUP
-	_phase_left = ATTACK_WINDUP
+	_phase_left = GameManager.class_float("windup", ATTACK_WINDUP)
 	_set_hitbox_active(false)
 	_tween_pose(Vector3(1.12, 0.78, 1.05), 0.32, _mesh_rest_position + Vector3(0.0, 0.0, 0.12), 0.05)
 
@@ -188,12 +211,16 @@ func _update_attack(delta: float) -> void:
 	match _attack_phase:
 		AttackPhase.WINDUP:
 			_attack_phase = AttackPhase.ACTIVE
-			_phase_left = ATTACK_ACTIVE + (POWER_ACTIVE_BONUS if _attack_heavy else 0.0)
-			_set_hitbox_active(true)
+			_phase_left = GameManager.class_float("active", ATTACK_ACTIVE) + (POWER_ACTIVE_BONUS if _attack_heavy else 0.0)
+			if GameManager.attack_kind() == "crossbow" and not _attack_heavy:
+				_fire_bolt()
+				_set_hitbox_active(false)
+			else:
+				_set_hitbox_active(true)
 			_tween_pose(Vector3(0.88, 1.08, 1.28), -0.24, _mesh_rest_position + Vector3(0.0, 0.0, -0.16), 0.06)
 		AttackPhase.ACTIVE:
 			_attack_phase = AttackPhase.RECOVERY
-			_phase_left = ATTACK_RECOVERY
+			_phase_left = GameManager.class_float("recovery", ATTACK_RECOVERY)
 			_set_hitbox_active(false)
 			_tween_pose(Vector3.ONE, 0.0, _mesh_rest_position, ATTACK_RECOVERY)
 		AttackPhase.RECOVERY:
@@ -447,7 +474,7 @@ func _on_hitbox_area_entered(area: Area3D) -> void:
 	if owner_node and owner_node.has_method("receive_hit"):
 		owner_node.receive_hit(_attack_damage)
 		if owner_node.is_in_group("enemies"):
-			GameManager.request_hit_feedback(_attack_heavy or _attack_damage >= 2)
+			GameManager.request_hit_feedback(_attack_heavy or _attack_damage >= 20)
 
 
 func _try_interact() -> void:
@@ -467,7 +494,7 @@ func _try_skill() -> void:
 		"rogue":
 			_use_dash()
 		"archer":
-			_use_shot()
+			_use_conceal()
 	_skill_left = GameManager.SKILL_COOLDOWN
 	GameManager.set_skill_cooldown(_skill_left)
 
@@ -533,7 +560,7 @@ func _cancel_attack() -> void:
 
 
 func _use_block() -> void:
-	_block_left = BLOCK_TIME
+	_block_left = GameManager.class_float("block_time", BLOCK_TIME)
 	GameManager.set_blocking(true)
 	_tween_pose(Vector3(1.25, 1.05, 1.25), 0.0, _mesh_rest_position, 0.08)
 
@@ -551,17 +578,165 @@ func _update_block(delta: float) -> void:
 func _use_power_strike() -> void:
 	if _attack_phase != AttackPhase.NONE:
 		return
-	_begin_attack(GameManager.player_damage + POWER_DAMAGE_BONUS, true)
+	_begin_attack(GameManager.skill_damage(), true)
 
 
 func _use_dash() -> void:
 	_dash_dir = -global_transform.basis.z
 	_dash_dir.y = 0.0
 	_dash_dir = _dash_dir.normalized()
-	_dash_left = DASH_TIME
+	_dash_left = GameManager.class_float("dash_time", DASH_TIME)
+	_begin_phase_dash()
 
 
-func _use_shot() -> void:
+func _begin_phase_dash() -> void:
+	_phase_active = true
+	_phase_ghost_left = 0.0
+	_set_phase_body(true)
+	_spawn_phase_ghost()
+	_phase_flash()
+	_play_phase_sound()
+
+
+func _end_phase_dash() -> void:
+	if not _phase_active:
+		return
+	_phase_active = false
+	_spawn_phase_ghost()
+	_set_phase_body(false)
+	_phase_flash()
+	_play_phase_sound()
+
+
+func _update_phase_dash(delta: float) -> void:
+	if not _phase_active:
+		return
+	_phase_ghost_left -= delta
+	if _phase_ghost_left > 0.0:
+		return
+	_spawn_phase_ghost()
+	_phase_ghost_left = _phase_value("phase_interval", phase_interval)
+
+
+func _phase_value(key: String, fallback: float) -> float:
+	return GameManager.class_float(key, fallback)
+
+
+func _spawn_phase_ghost() -> void:
+	var host := get_parent()
+	if host == null or _mesh.mesh == null:
+		return
+	var ghost := MeshInstance3D.new()
+	ghost.name = "PhaseGhost"
+	ghost.mesh = _mesh.mesh
+	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = PHASE_SHADER
+	var tint := GameManager.class_color("phase_color", phase_color)
+	tint.a = _phase_value("phase_alpha", phase_alpha)
+	mat.set_shader_parameter("tint", tint)
+	mat.set_shader_parameter("rim_color", GameManager.class_color("phase_rim_color", phase_rim_color))
+	mat.set_shader_parameter("fade", 1.0)
+	ghost.material_override = mat
+	host.add_child(ghost)
+	ghost.global_transform = _mesh.global_transform
+	var life := _phase_value("phase_life", phase_life)
+	var tween := ghost.create_tween()
+	tween.tween_method(func(value: float) -> void:
+		if is_instance_valid(ghost):
+			mat.set_shader_parameter("fade", value)
+	, 1.0, 0.0, life)
+	tween.tween_callback(ghost.queue_free)
+
+
+func _set_phase_body(active: bool) -> void:
+	var mat := _mesh.get_active_material(0) as StandardMaterial3D
+	if mat == null:
+		return
+	if active:
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color.a = _phase_value("phase_body_alpha", phase_body_alpha)
+		_ensure_phase_shell()
+		if _phase_shell:
+			_phase_shell.visible = true
+	else:
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		mat.albedo_color.a = 1.0
+		if _phase_shell:
+			_phase_shell.visible = false
+
+
+func _ensure_phase_shell() -> void:
+	if _phase_shell != null:
+		return
+	_phase_shell = MeshInstance3D.new()
+	_phase_shell.name = "PhaseShell"
+	_phase_shell.mesh = _mesh.mesh
+	_phase_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = PHASE_SHADER
+	var tint := GameManager.class_color("phase_color", phase_color)
+	tint.a = 0.22
+	mat.set_shader_parameter("tint", tint)
+	mat.set_shader_parameter("rim_color", GameManager.class_color("phase_rim_color", phase_rim_color))
+	mat.set_shader_parameter("fade", 0.7)
+	_phase_shell.material_override = mat
+	_phase_shell.scale = Vector3(1.08, 1.04, 1.08)
+	_mesh.add_child(_phase_shell)
+	_phase_shell.visible = false
+
+
+func _phase_flash() -> void:
+	if _camera_rig == null:
+		_camera_rig = get_tree().get_first_node_in_group("camera_rig")
+	if _camera_rig == null:
+		return
+	var camera := _camera_rig.get_node_or_null("PitchPivot/SpringArm3D/Camera3D") as Camera3D
+	if camera == null:
+		return
+	var base_fov := 55.0
+	camera.fov = base_fov
+	var tween := create_tween()
+	tween.tween_property(camera, "fov", base_fov + 6.0, 0.04)
+	tween.tween_property(camera, "fov", base_fov, 0.1)
+
+
+func _play_phase_sound() -> void:
+	if _phase_audio == null:
+		_phase_audio = AudioStreamPlayer.new()
+		_phase_audio.name = "PhaseAudio"
+		_phase_audio.volume_db = -16.0
+		add_child(_phase_audio)
+	_phase_audio.stream = _make_phase_stream()
+	_phase_audio.play()
+
+
+func _make_phase_stream() -> AudioStreamWAV:
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = 22050
+	stream.stereo = false
+	var frames := 1800
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	for i in frames:
+		var t := float(i) / 22050.0
+		var env := 1.0 - float(i) / float(frames)
+		var tone := sin(TAU * (420.0 - 180.0 * t) * t)
+		var noise := randf_range(-1.0, 1.0) * 0.18
+		var sample := int(clampf((tone * 0.35 + noise) * env, -1.0, 1.0) * 22000.0)
+		data[i * 2] = sample & 0xFF
+		data[i * 2 + 1] = (sample >> 8) & 0xFF
+	stream.data = data
+	return stream
+
+
+func _use_conceal() -> void:
+	GameManager.start_conceal(GameManager.class_float("conceal_time", 3.0))
+	_apply_conceal_look(true)
+
+
+func _fire_bolt() -> void:
 	_face_attack_direction()
 	var shot := PROJECTILE_SCENE.instantiate() as Area3D
 	get_parent().add_child(shot)
@@ -570,7 +745,56 @@ func _use_shot() -> void:
 	forward = forward.normalized()
 	shot.global_position = global_position + Vector3(0.0, 0.8, 0.0) + forward * 0.8
 	if shot.has_method("setup"):
-		shot.setup(forward, GameManager.player_damage)
+		shot.setup(
+			forward,
+			GameManager.player_damage,
+			GameManager.class_float("bolt_speed", 16.0),
+			GameManager.class_float("bolt_life", 1.2),
+			GameManager.class_bool("pierce_defense", true)
+		)
+	_push_point_blank()
+
+
+func _push_point_blank() -> void:
+	var reach := GameManager.class_float("point_blank_range", 1.8)
+	var nearest: Node3D = null
+	var best := reach
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if not (node is Node3D) or not is_instance_valid(node):
+			continue
+		var enemy := node as Node3D
+		var dist := global_position.distance_to(enemy.global_position)
+		if dist <= best:
+			best = dist
+			nearest = enemy
+	if nearest != null and nearest.has_method("push_from"):
+		nearest.push_from(global_position)
+
+
+func _setup_conceal_label() -> void:
+	_conceal_label = Label3D.new()
+	_conceal_label.name = "ConcealLabel"
+	_conceal_label.text = "Сокрытие"
+	_conceal_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_conceal_label.font_size = 42
+	_conceal_label.modulate = Color(0.92, 0.88, 0.7)
+	_conceal_label.position = Vector3(0.0, 2.05, 0.0)
+	_conceal_label.no_depth_test = true
+	_conceal_label.visible = false
+	add_child(_conceal_label)
+
+
+func _apply_conceal_look(active: bool) -> void:
+	var mat := _mesh.get_active_material(0) as StandardMaterial3D
+	if mat == null:
+		return
+	if active:
+		_tint_by_class()
+		mat.albedo_color = mat.albedo_color.lightened(0.35)
+		mat.emission_enabled = true
+		mat.emission = Color(0.75, 0.7, 0.55)
+	else:
+		_tint_by_class()
 
 
 func _nearest_interactable() -> Node:
@@ -596,24 +820,62 @@ func _update_prompt() -> void:
 		GameManager.set_prompt("")
 
 
-func receive_hit(amount: int) -> void:
+func _update_return_stone(delta: float) -> void:
+	if not _in_dungeon() or not GameManager.has_return_stone:
+		_cancel_return_stone_hold()
+		return
+	if not Input.is_action_pressed("return_stone"):
+		_stone_hold_blocked = false
+		_cancel_return_stone_hold()
+		return
+	if _stone_hold_blocked:
+		return
+	# Удержание считается по реальному времени, чтобы хитстоп не растягивал 2.5 с.
+	var real_delta := delta / maxf(Engine.time_scale, 0.001)
+	if GameManager.advance_return_stone_hold(real_delta):
+		GameManager.return_from_dungeon()
+
+
+func _cancel_return_stone_hold() -> void:
+	GameManager.cancel_return_stone_hold()
+
+
+func _on_return_stone_interrupted() -> void:
+	_stone_hold_blocked = true
+
+
+func _in_dungeon() -> bool:
+	var scene := get_tree().current_scene
+	if scene != null and scene.name == "Dungeon":
+		return true
+	var parent := get_parent()
+	return parent != null and parent.name == "Dungeon"
+
+
+func receive_hit(amount: int, killer_name: String = "") -> void:
 	if _dash_left > 0.0 or _roll_left > 0.0 or _invuln_left > 0.0:
 		return
 	var before := GameManager.player_health
-	GameManager.damage_player(amount)
+	GameManager.damage_player(float(amount), "enemy", killer_name)
 	if GameManager.player_health < before:
 		_invuln_left = HURT_INVULN
 		_flash_left = 0.12
 		_tween_pose(Vector3(1.08, 0.9, 0.92), 0.38, _mesh_rest_position + Vector3(0.0, 0.0, 0.18), 0.08)
-		GameManager.request_hit_feedback(amount >= 2)
+		GameManager.request_hit_feedback(amount >= 20)
 
 
-func _on_health_changed(_current: int, _maximum: int) -> void:
+func _on_health_changed(_current: float, _maximum: float) -> void:
 	pass
 
 
 func _on_class_changed(_class_id: String) -> void:
 	_tint_by_class()
+
+
+func _on_conceal_changed(active: bool) -> void:
+	_apply_conceal_look(active)
+	if _conceal_label:
+		_conceal_label.visible = active
 
 
 func _update_invuln(delta: float) -> void:
@@ -776,6 +1038,7 @@ func _tint_by_class() -> void:
 	var mat := _mesh.get_active_material(0) as StandardMaterial3D
 	if mat == null:
 		return
+	mat.emission_enabled = false
 	match GameManager.class_id:
 		"shield":
 			mat.albedo_color = Color(0.55, 0.58, 0.7)

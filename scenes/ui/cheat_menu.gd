@@ -6,13 +6,13 @@ extends CanvasLayer
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_panel.visible = false
-	%VillageButton.pressed.connect(func() -> void: GameManager.go_to_village())
+	%VillageButton.pressed.connect(_go_village)
 	%DungeonButton.pressed.connect(func() -> void: GameManager.go_to_dungeon())
 	%KillButton.pressed.connect(_kill_all)
 	%UpgradeButton.pressed.connect(func() -> void: GameManager.cheat_build_village())
 	%GodButton.pressed.connect(_toggle_god)
 	%SpawnButton.pressed.connect(_spawn_enemy)
-	%CoinsButton.pressed.connect(func() -> void: GameManager.add_coins(20))
+	%CoinsButton.pressed.connect(func() -> void: GameManager.add_crystals(20))
 	%ShieldButton.pressed.connect(func() -> void: GameManager.cheat_set_class("shield"))
 	%WarriorButton.pressed.connect(func() -> void: GameManager.cheat_set_class("warrior"))
 	%RogueButton.pressed.connect(func() -> void: GameManager.cheat_set_class("rogue"))
@@ -20,6 +20,8 @@ func _ready() -> void:
 	%DebugDirsButton.pressed.connect(func() -> void: GameManager.toggle_debug_dirs())
 	%LockAssistButton.pressed.connect(func() -> void: GameManager.toggle_lock_assist())
 	%ResetClassButton.pressed.connect(func() -> void: GameManager.reset_class())
+	%CurseButton.pressed.connect(_toggle_curse)
+	_refresh_curse_button()
 	GameManager.debug_dirs_changed.connect(_on_debug_dirs_changed)
 	GameManager.lock_assist_changed.connect(_on_lock_assist_changed)
 	_refresh_god_button()
@@ -35,6 +37,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif not get_tree().paused and not GameManager.ui_busy and not GameManager.is_dead:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
+
+
+func _go_village() -> void:
+	var dungeon := get_parent()
+	if dungeon != null and dungeon.name == "Dungeon":
+		GameManager.return_from_dungeon()
+		return
+	GameManager.go_to_village()
 
 
 func _kill_all() -> void:
@@ -66,6 +76,15 @@ func _on_lock_assist_changed(_enabled: bool) -> void:
 
 func _refresh_lock_assist_button() -> void:
 	%LockAssistButton.text = "Захват цели: вкл" if GameManager.lock_assist_enabled else "Захват цели: выкл"
+
+
+func _toggle_curse() -> void:
+	GameManager.set_witch_curse_test(not GameManager.witch_curse_test)
+	_refresh_curse_button()
+
+
+func _refresh_curse_button() -> void:
+	%CurseButton.text = "Проклятие Ведьмы (тест): вкл" if GameManager.witch_curse_test else "Проклятие Ведьмы (тест): выкл"
 
 
 func _spawn_enemy() -> void:

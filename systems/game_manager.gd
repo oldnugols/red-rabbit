@@ -1,10 +1,13 @@
 extends Node
 
-signal health_changed(current: int, maximum: int)
+signal health_changed(current: float, maximum: float)
+signal conceal_changed(active: bool)
 signal village_changed
 signal prompt_changed(text: String)
 signal god_mode_changed(enabled: bool)
 signal coins_changed(amount: int)
+signal crystals_changed(amount: int)
+signal parts_changed
 signal class_changed(class_id: String)
 signal player_died
 signal skill_changed(skill_name: String, cooldown_left: float)
@@ -13,6 +16,9 @@ signal notice_changed(text: String)
 signal debug_dirs_changed(enabled: bool)
 signal mouse_sensitivity_changed(value: float)
 signal lock_assist_changed(enabled: bool)
+signal return_stone_changed(has_stone: bool)
+signal return_stone_hold_changed(held: float, needed: float)
+signal return_stone_interrupted
 
 const VILLAGE_SCENE := "res://scenes/village.tscn"
 const DUNGEON_SCENE := "res://scenes/dungeon.tscn"
@@ -35,21 +41,29 @@ const SHAKE_LIGHT := 0.28
 const SHAKE_HEAVY := 0.42
 const ROLL_COOLDOWN := 0.9
 const SKILL_COOLDOWN := 1.4
+const RETURN_STONE_HOLD := 2.5
 
 var forge_cost: int = 12
 var infirmary_cost: int = 10
-var forge_damage_bonus: int = 1
-var infirmary_health_bonus: int = 2
+var forge_damage_bonus: int = 10
+var infirmary_health_bonus: int = 20
 var chest_reward: int = 8
-var default_health: int = 5
-var default_damage: int = 1
+var default_health: int = 50
+var default_damage: int = 10
 var default_speed: float = 5.5
 
-var player_max_health: int = 5
-var player_health: int = 5
-var player_damage: int = 1
+var player_max_health: float = 50.0
+var player_health: float = 50.0
+var player_damage: int = 10
 var player_speed: float = 5.5
+var armor_damage_taken: float = 1.0
+var equipment_weight: float = 0.0
+var armor_id: String = "none"
+var concealed: bool = false
+var conceal_left: float = 0.0
 var coins: int = 0
+var crystals: int = 0
+var parts: Dictionary = {}
 var class_id: String = ""
 var forge_built: bool = false
 var infirmary_built: bool = false
@@ -67,9 +81,24 @@ var mouse_sensitivity: float = MOUSE_SENSITIVITY_DEFAULT
 var lock_assist_enabled: bool = true
 var hitstop_active: bool = false
 var progress_loaded: bool = false
+var witch_curse_test: bool = false
+var has_return_stone: bool = false
+var return_stone_hold: float = 0.0
+var game_day: int = 1
+var run_seconds: float = 0.0
+var enemies_killed: int = 0
+var crystals_collected: int = 0
+var death_cause: String = "enemy"
+var death_killer: String = ""
+var death_place: String = "—"
+var death_curse_pending: bool = false
+var death_stats: Dictionary = {}
 
 var _classes: Dictionary = {}
 var _enemies: Dictionary = {}
+var _equipment: Dictionary = {}
+var _death_phrases: Dictionary = {}
+var _run_clock_msec: int = 0
 var _hitstop_until_usec: int = 0
 var _time_scale_before_hitstop: float = 1.0
 
@@ -82,8 +111,11 @@ func _ready() -> void:
 	load_settings()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_update_hitstop()
+	_tick_run_clock()
+	if not get_tree().paused:
+		tick_conceal(delta)
 
 
 func _notification(what: int) -> void:
@@ -95,18 +127,20 @@ func _notification(what: int) -> void:
 func load_balance() -> void:
 	var data: Dictionary = BalanceData.load_all()
 	var player: Dictionary = data.get("player", {})
-	default_health = int(player.get("health", 5))
-	default_damage = int(player.get("damage", 1))
+	default_health = int(player.get("health", 50))
+	default_damage = int(player.get("damage", 10))
 	default_speed = float(player.get("speed", 5.5))
 	_classes = data.get("classes", {})
 	_enemies = data.get("enemies", {})
+	_equipment = data.get("equipment", {})
+	_death_phrases = data.get("death", {})
 	var buildings: Dictionary = data.get("buildings", {})
 	var forge: Dictionary = buildings.get("forge", {})
 	var infirmary: Dictionary = buildings.get("infirmary", {})
 	forge_cost = int(forge.get("cost", 12))
-	forge_damage_bonus = int(forge.get("damage_bonus", 1))
+	forge_damage_bonus = int(forge.get("damage_bonus", 10))
 	infirmary_cost = int(infirmary.get("cost", 10))
-	infirmary_health_bonus = int(infirmary.get("health_bonus", 2))
+	infirmary_health_bonus = int(infirmary.get("health_bonus", 20))
 	var rewards: Dictionary = data.get("rewards", {})
 	chest_reward = int(rewards.get("chest", 8))
 
@@ -118,8 +152,82 @@ func enemy_stats(kind: String) -> Dictionary:
 	return {}
 
 
+func class_data() -> Dictionary:
+	if class_id != "" and _classes.has(class_id) and _classes[class_id] is Dictionary:
+		return _classes[class_id]
+	return {}
+
+
+func class_float(key: String, fallback: float) -> float:
+	var data := class_data()
+	if data.has(key):
+		return float(data[key])
+	return fallback
+
+
+func class_int(key: String, fallback: int) -> int:
+	var data := class_data()
+	if data.has(key):
+		return int(data[key])
+	return fallback
+
+
+func class_color(key: String, fallback: Color) -> Color:
+	var data := class_data()
+	if not data.has(key):
+		return fallback
+	var raw: Variant = data[key]
+	if raw is Array and raw.size() >= 3:
+		var alpha := fallback.a
+		if raw.size() >= 4:
+			alpha = float(raw[3])
+		return Color(float(raw[0]), float(raw[1]), float(raw[2]), alpha)
+	return fallback
+
+
+func class_bool(key: String, fallback: bool) -> bool:
+	var data := class_data()
+	if data.has(key):
+		return bool(data[key])
+	return fallback
+
+
+func attack_kind() -> String:
+	return str(class_data().get("attack", "melee"))
+
+
+func skill_damage() -> int:
+	var mult := class_float("skill_damage_mult", 1.0)
+	if class_id == "warrior":
+		return int(round(float(player_damage) * mult))
+	return player_damage
+
+
+func start_conceal(duration: float) -> void:
+	concealed = true
+	conceal_left = maxf(duration, 0.0)
+	conceal_changed.emit(concealed)
+
+
+func end_conceal() -> void:
+	if not concealed and conceal_left <= 0.0:
+		return
+	concealed = false
+	conceal_left = 0.0
+	conceal_changed.emit(concealed)
+
+
+func tick_conceal(delta: float) -> void:
+	if not concealed:
+		return
+	conceal_left = maxf(conceal_left - delta, 0.0)
+	if conceal_left <= 0.0:
+		end_conceal()
+
+
 func start_new_game() -> void:
 	_reset_run()
+	_begin_run_clock()
 	save_game()
 	go_to_village()
 
@@ -140,6 +248,7 @@ func continue_game() -> bool:
 		return false
 	is_dead = false
 	ui_busy = false
+	_begin_run_clock()
 	go_to_village()
 	return true
 
@@ -150,11 +259,13 @@ func has_save() -> bool:
 
 func go_to_village() -> void:
 	progress_loaded = true
+	take_return_stone()
 	_change_scene(VILLAGE_SCENE)
 
 
 func go_to_dungeon() -> void:
 	progress_loaded = true
+	grant_return_stone()
 	_change_scene(DUNGEON_SCENE)
 
 
@@ -168,9 +279,50 @@ func go_to_menu() -> void:
 
 func return_from_dungeon() -> void:
 	# В деревне королева отдыхает и восстанавливает здоровье.
+	# Камень принадлежит подземелью: любое возвращение домой его забирает.
+	# Один цикл «подземелье → деревня» пока считается одним игровым днём.
+	take_return_stone()
 	heal_player_full()
+	game_day += 1
 	save_game()
 	go_to_village()
+
+
+func grant_return_stone() -> void:
+	has_return_stone = true
+	return_stone_hold = 0.0
+	return_stone_changed.emit(has_return_stone)
+	return_stone_hold_changed.emit(return_stone_hold, RETURN_STONE_HOLD)
+
+
+func take_return_stone() -> void:
+	has_return_stone = false
+	return_stone_hold = 0.0
+	return_stone_changed.emit(has_return_stone)
+	return_stone_hold_changed.emit(return_stone_hold, RETURN_STONE_HOLD)
+
+
+func advance_return_stone_hold(delta: float) -> bool:
+	if not has_return_stone or delta <= 0.0:
+		return false
+	return_stone_hold = minf(return_stone_hold + delta, RETURN_STONE_HOLD)
+	return_stone_hold_changed.emit(return_stone_hold, RETURN_STONE_HOLD)
+	return return_stone_hold >= RETURN_STONE_HOLD
+
+
+func cancel_return_stone_hold() -> void:
+	if return_stone_hold <= 0.0:
+		return
+	return_stone_hold = 0.0
+	return_stone_hold_changed.emit(return_stone_hold, RETURN_STONE_HOLD)
+
+
+func interrupt_return_stone_hold() -> void:
+	if return_stone_hold <= 0.0:
+		return
+	return_stone_hold = 0.0
+	return_stone_hold_changed.emit(return_stone_hold, RETURN_STONE_HOLD)
+	return_stone_interrupted.emit()
 
 
 func has_class() -> bool:
@@ -191,6 +343,7 @@ func cheat_set_class(new_class_id: String) -> void:
 
 func reset_class() -> void:
 	class_id = ""
+	end_conceal()
 	_apply_class_stats()
 	heal_player_full()
 	class_changed.emit(class_id)
@@ -202,6 +355,7 @@ func _set_class(new_class_id: String) -> void:
 	if not _classes.has(new_class_id):
 		return
 	class_id = new_class_id
+	end_conceal()
 	_apply_class_stats()
 	heal_player_full()
 	class_changed.emit(class_id)
@@ -284,11 +438,18 @@ func save_settings() -> void:
 func save_game() -> void:
 	var data := {
 		"version": SAVE_VERSION,
-		"coins": coins,
+		"crystals": crystals,
+		"parts": parts,
 		"forge_built": forge_built,
 		"infirmary_built": infirmary_built,
 		"class_id": class_id,
+		"game_day": game_day,
+		"run_seconds": run_seconds,
+		"enemies_killed": enemies_killed,
+		"crystals_collected": crystals_collected,
 	}
+	_flush_run_clock()
+	data["run_seconds"] = run_seconds
 	_write_save_atomic(data)
 
 
@@ -296,21 +457,37 @@ func load_game() -> bool:
 	var data := _read_save()
 	if data.is_empty():
 		return false
-	coins = maxi(int(data.get("coins", 0)), 0)
+	if data.has("crystals"):
+		crystals = maxi(int(data.get("crystals", 0)), 0)
+	else:
+		crystals = maxi(int(data.get("coins", 0)), 0)
+	coins = crystals
+	parts = {}
+	var saved_parts: Variant = data.get("parts", {})
+	if saved_parts is Dictionary:
+		for key in saved_parts.keys():
+			parts[str(key)] = maxi(int(saved_parts[key]), 0)
 	forge_built = bool(data.get("forge_built", false))
 	infirmary_built = bool(data.get("infirmary_built", false))
 	class_id = str(data.get("class_id", ""))
 	if class_id != "" and not _classes.has(class_id):
 		class_id = ""
+	game_day = maxi(int(data.get("game_day", 1)), 1)
+	run_seconds = maxf(float(data.get("run_seconds", 0.0)), 0.0)
+	enemies_killed = maxi(int(data.get("enemies_killed", 0)), 0)
+	crystals_collected = maxi(int(data.get("crystals_collected", crystals)), crystals)
 	god_mode = false
 	ui_busy = false
 	is_dead = false
 	blocking = false
 	skill_cooldown_left = 0.0
 	roll_cooldown_left = 0.0
+	end_conceal()
 	_apply_class_stats()
 	heal_player_full()
-	coins_changed.emit(coins)
+	coins_changed.emit(crystals)
+	crystals_changed.emit(crystals)
+	parts_changed.emit()
 	class_changed.emit(class_id)
 	village_changed.emit()
 	god_mode_changed.emit(god_mode)
@@ -363,32 +540,73 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func add_coins(amount: int) -> void:
+	add_crystals(amount)
+
+
+func add_crystals(amount: int) -> void:
 	if amount <= 0:
 		return
-	coins += amount
-	coins_changed.emit(coins)
+	crystals += amount
+	crystals_collected += amount
+	coins = crystals
+	coins_changed.emit(crystals)
+	crystals_changed.emit(crystals)
+
+
+func add_part(part_id: String, amount: int = 1) -> void:
+	if part_id == "" or amount <= 0:
+		return
+	parts[part_id] = int(parts.get(part_id, 0)) + amount
+	parts_changed.emit()
+
+
+func part_count(part_id: String) -> int:
+	return int(parts.get(part_id, 0))
+
+
+func part_title(part_id: String) -> String:
+	var stats: Dictionary = enemy_stats(part_id)
+	var title := str(stats.get("part_name", ""))
+	if title != "":
+		return title
+	return part_id
+
+
+func parts_summary() -> String:
+	var bits: PackedStringArray = []
+	for key in parts.keys():
+		var count := int(parts[key])
+		if count > 0:
+			bits.append("%s: %d" % [part_title(str(key)), count])
+	if bits.is_empty():
+		return "Части: нет"
+	return "Части: " + ", ".join(bits)
 
 
 func try_buy_forge() -> bool:
-	if forge_built or coins < forge_cost:
+	if forge_built or crystals < forge_cost:
 		return false
-	coins -= forge_cost
+	crystals -= forge_cost
+	coins = crystals
 	forge_built = true
 	_apply_class_stats()
-	coins_changed.emit(coins)
+	coins_changed.emit(crystals)
+	crystals_changed.emit(crystals)
 	village_changed.emit()
 	save_game()
 	return true
 
 
 func try_buy_infirmary() -> bool:
-	if infirmary_built or coins < infirmary_cost:
+	if infirmary_built or crystals < infirmary_cost:
 		return false
-	coins -= infirmary_cost
+	crystals -= infirmary_cost
+	coins = crystals
 	infirmary_built = true
 	_apply_class_stats()
 	heal_player_full()
-	coins_changed.emit(coins)
+	coins_changed.emit(crystals)
+	crystals_changed.emit(crystals)
 	village_changed.emit()
 	save_game()
 	return true
@@ -449,18 +667,80 @@ func _restore_hitstop() -> void:
 	hitstop_active = false
 
 
-func damage_player(amount: int) -> void:
-	if is_dead or god_mode or amount <= 0:
+func damage_player(amount: float, cause: String = "enemy", killer_name: String = "") -> void:
+	if is_dead or god_mode or amount <= 0.0:
 		return
 	var taken := amount
 	if blocking:
-		taken = 0
-	if taken <= 0:
+		taken = 0.0
+	else:
+		taken = amount * armor_damage_taken
+		if taken > 0.0:
+			taken = maxf(taken, 1.0)
+	if taken <= 0.0:
 		return
-	player_health = maxi(player_health - taken, 0)
+	player_health = maxf(player_health - taken, 0.0)
 	health_changed.emit(player_health, player_max_health)
-	if player_health <= 0:
+	interrupt_return_stone_hold()
+	if player_health <= 0.0:
+		death_cause = cause
+		death_killer = killer_name
 		_on_player_died()
+
+
+func die_from_darkness() -> void:
+	if is_dead or god_mode:
+		return
+	death_cause = "darkness"
+	death_killer = ""
+	player_health = 0.0
+	health_changed.emit(player_health, player_max_health)
+	_on_player_died()
+
+
+func note_enemy_killed() -> void:
+	enemies_killed += 1
+
+
+func enemy_title(kind: String) -> String:
+	var stats := enemy_stats(kind)
+	var title := str(stats.get("title", ""))
+	if title != "":
+		return title
+	return kind
+
+
+func death_phrase(cause: String) -> String:
+	var listed: Variant = _death_phrases.get(cause, [])
+	if listed is Array and not listed.is_empty():
+		var options: Array = listed
+		return str(options[randi() % options.size()])
+	if cause == "darkness":
+		return "Тьма поглотила тебя"
+	if cause == "curse":
+		return "Ведьма не отпускает тебя…"
+	return "Подземелье забрало тебя"
+
+
+func finish_death_screen() -> void:
+	is_dead = false
+	death_curse_pending = false
+	ui_busy = false
+	progress_loaded = false
+	get_tree().paused = false
+	_change_scene(MENU_SCENE)
+
+
+func finish_curse_rollback() -> void:
+	death_curse_pending = false
+	if load_game():
+		progress_loaded = true
+		is_dead = false
+		get_tree().paused = false
+		_begin_run_clock()
+		go_to_village()
+		return
+	_show_permadeath_screen()
 
 
 func heal_player_full() -> void:
@@ -468,25 +748,97 @@ func heal_player_full() -> void:
 	health_changed.emit(player_health, player_max_health)
 
 
+func set_witch_curse_test(enabled: bool) -> void:
+	if not OS.is_debug_build():
+		witch_curse_test = false
+		return
+	witch_curse_test = enabled
+
+
 func _on_player_died() -> void:
+	if is_dead:
+		return
 	blocking = false
-	var kept_class := class_id
 	_restore_hitstop()
-	_reset_run()
-	if kept_class != "":
-		_set_class(kept_class)
+	_flush_run_clock()
 	is_dead = true
-	ui_busy = true
-	progress_loaded = false
-	save_game()
+	death_place = _current_death_place()
 	player_died.emit()
-	get_tree().paused = true
+	if witch_curse_test and OS.is_debug_build() and has_save():
+		death_curse_pending = true
+		_change_scene(GAME_OVER_SCENE)
+		return
+	_snapshot_death_stats()
+	clear_save_file()
+	_reset_run()
+	is_dead = true
+	_show_permadeath_screen()
+
+
+func _show_permadeath_screen() -> void:
+	death_curse_pending = false
 	_change_scene(GAME_OVER_SCENE)
+
+
+func _snapshot_death_stats() -> void:
+	death_stats = {
+		"cause": death_cause,
+		"phrase": death_phrase(death_cause),
+		"class_title": class_title(),
+		"game_day": game_day,
+		"run_seconds": run_seconds,
+		"killer": death_killer if death_killer != "" else "—",
+		"place": death_place,
+		"enemies_killed": enemies_killed,
+		"crystals_collected": crystals_collected,
+		"parts": parts.duplicate(),
+	}
+
+
+func _current_death_place() -> String:
+	var tree := get_tree()
+	if tree == null:
+		return "—"
+	if tree.root.get_node_or_null("Dungeon") != null:
+		return "Подземелье 1, комната"
+	if tree.root.get_node_or_null("Village") != null:
+		return "Деревня"
+	var scene := tree.current_scene
+	if scene != null and scene.name == "Dungeon":
+		return "Подземелье 1, комната"
+	if scene != null and scene.name == "Village":
+		return "Деревня"
+	return "—"
+
+
+func _begin_run_clock() -> void:
+	_run_clock_msec = Time.get_ticks_msec()
+
+
+func _tick_run_clock() -> void:
+	if not progress_loaded or is_dead:
+		return
+	_flush_run_clock()
+
+
+func _flush_run_clock() -> void:
+	if _run_clock_msec <= 0:
+		_run_clock_msec = Time.get_ticks_msec()
+		return
+	var now := Time.get_ticks_msec()
+	run_seconds += float(now - _run_clock_msec) / 1000.0
+	_run_clock_msec = now
 
 
 func _reset_run() -> void:
 	class_id = ""
 	coins = 0
+	crystals = 0
+	parts = {}
+	game_day = 1
+	run_seconds = 0.0
+	enemies_killed = 0
+	crystals_collected = 0
 	forge_built = false
 	infirmary_built = false
 	god_mode = false
@@ -495,9 +847,12 @@ func _reset_run() -> void:
 	blocking = false
 	skill_cooldown_left = 0.0
 	roll_cooldown_left = 0.0
+	end_conceal()
 	_apply_class_stats()
 	heal_player_full()
-	coins_changed.emit(coins)
+	coins_changed.emit(crystals)
+	crystals_changed.emit(crystals)
+	parts_changed.emit()
 	class_changed.emit(class_id)
 	village_changed.emit()
 	god_mode_changed.emit(god_mode)
@@ -514,16 +869,37 @@ func _apply_class_stats() -> void:
 	}
 	if class_id != "" and _classes.has(class_id):
 		data = _classes[class_id]
-	player_max_health = int(data.get("health", default_health))
+	player_max_health = float(data.get("health", default_health))
 	player_damage = int(data.get("damage", default_damage))
 	player_speed = float(data.get("speed", default_speed))
 	skill_name = str(data.get("skill", "—"))
+	_apply_equipment()
 	if forge_built:
 		player_damage += forge_damage_bonus
 	if infirmary_built:
-		player_max_health += infirmary_health_bonus
-	player_health = mini(player_health, player_max_health)
+		player_max_health += float(infirmary_health_bonus)
+	player_health = minf(player_health, player_max_health)
 	health_changed.emit(player_health, player_max_health)
+
+
+func _apply_equipment() -> void:
+	armor_id = "none"
+	armor_damage_taken = 1.0
+	equipment_weight = 0.0
+	var class_gear: Variant = {}
+	var classes_gear: Variant = _equipment.get("classes", {})
+	if classes_gear is Dictionary:
+		class_gear = classes_gear.get(class_id, {})
+	if class_gear is Dictionary:
+		armor_id = str(class_gear.get("armor", "none"))
+	var armor_table: Variant = _equipment.get("armor", {})
+	if armor_table is Dictionary and armor_table.has(armor_id) and armor_table[armor_id] is Dictionary:
+		var armor: Dictionary = armor_table[armor_id]
+		armor_damage_taken = float(armor.get("damage_taken", 1.0))
+		equipment_weight = float(armor.get("weight", 0.0))
+	var stone: Variant = _equipment.get("return_stone", {})
+	if stone is Dictionary and has_return_stone:
+		equipment_weight += float(stone.get("weight", 0.0))
 
 
 func _change_scene(path: String) -> void:
@@ -553,6 +929,7 @@ func _ensure_input_map() -> void:
 	_add_key("cheat_menu", KEY_QUOTELEFT)
 	_add_key("debug_dirs", KEY_F3)
 	_bind_key_only("lock_on", KEY_TAB)
+	_bind_key_only("return_stone", KEY_H)
 
 
 func _bind_key_only(action: String, keycode: Key) -> void:

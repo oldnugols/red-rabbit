@@ -6,6 +6,8 @@ const CLASSES_PATH := "res://data/classes.json"
 const BUILDINGS_PATH := "res://data/buildings.json"
 const ENEMIES_PATH := "res://data/enemies.json"
 const REWARDS_PATH := "res://data/rewards.json"
+const EQUIPMENT_PATH := "res://data/equipment.json"
+const DEATH_PATH := "res://data/death.json"
 
 
 static func load_all() -> Dictionary:
@@ -15,6 +17,8 @@ static func load_all() -> Dictionary:
 		"buildings": _read_dict(BUILDINGS_PATH),
 		"enemies": _read_dict(ENEMIES_PATH),
 		"rewards": _read_dict(REWARDS_PATH),
+		"equipment": _read_dict(EQUIPMENT_PATH),
+		"death": _read_dict(DEATH_PATH),
 	}
 
 

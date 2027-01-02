@@ -1,0 +1,42 @@
+{
+  "armor": {
+    "none": {
+      "title": "без брони",
+      "damage_taken": 1.0,
+      "weight": 0
+    },
+    "light": {
+      "title": "лёгкая броня",
+      "damage_taken": 0.75,
+      "weight": 4
+    },
+    "heavy": {
+      "title": "тяжёлая броня",
+      "damage_taken": 0.55,
+      "weight": 8
+    }
+  },
+  "classes": {
+    "shield": {
+      "armor": "heavy",
+      "weapon": "shield"
+    },
+    "warrior": {
+      "armor": "light",
+      "weapon": "sword"
+    },
+    "rogue": {
+      "armor": "none",
+      "weapon": "daggers"
+    },
+    "archer": {
+      "armor": "none",
+      "weapon": "crossbow"
+    }
+  },
+  "return_stone": {
+    "title": "Камень возврата",
+    "weight": 0,
+    "slot": "return"
+  }
+}

@@ -4,7 +4,7 @@ class_name Health
 signal died
 signal damaged(current: int, maximum: int)
 
-@export var max_health: int = 3
+@export var max_health: int = 30
 
 var current: int = 3
 var _dead: bool = false

@@ -28,11 +28,14 @@ func _run() -> void:
 	failed = not await _check_lock_assist() or failed
 	failed = not await _check_lock_release_rules() or failed
 	failed = not _check_balance_data() or failed
+	failed = not await _check_crystals_and_parts() or failed
 	failed = not await _check_attack_phases() or failed
 	failed = not await _check_roll_and_hitstop() or failed
 	failed = not await _check_enemy_windup() or failed
 	failed = not await _check_save_and_class_reset() or failed
 	failed = not await _check_review_fixes() or failed
+	failed = not await _check_return_stone() or failed
+	failed = not await _check_classes_v1() or failed
 	_restore_settings(settings_path, had_settings, settings_backup)
 	_restore_save_files(save_backup)
 	quit(1 if failed else 0)
@@ -81,6 +84,10 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and scene.get_node_or_null("Player/Hitbox/DebugHitShape") != null
 		ok = ok and scene.get_node_or_null("Hud/ControlsLabel") != null
 		ok = ok and scene.get_node_or_null("Hud/HealthBar") != null
+		ok = ok and scene.get_node_or_null("Hud/CoinsLabel") != null
+		ok = ok and scene.get_node_or_null("Hud/PartsLabel") != null
+		var coins_label := scene.get_node_or_null("Hud/CoinsLabel") as Label
+		ok = ok and coins_label != null and coins_label.text.begins_with("Кристаллы:")
 		ok = ok and scene.get_node_or_null("Hud/SkillBar") != null
 		ok = ok and scene.get_node_or_null("Hud/RollBar") != null
 		ok = ok and scene.get_node_or_null("CheatMenu/Panel/Scroll/VBox/ResetClassButton") != null
@@ -96,9 +103,10 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and scene.get_node_or_null("Enemy/Hurtbox/DebugHitShape") != null
 		ok = ok and scene.get_node_or_null("EnemyBrute") != null
 		ok = ok and scene.get_node_or_null("LootChest") != null and scene.get_node_or_null("MimicChest") != null
-		ok = ok and scene.get_node_or_null("NpcExit") != null
-		var exit_npc := scene.get_node_or_null("NpcExit")
-		ok = ok and exit_npc != null and str(exit_npc.prompt_text()).begins_with("F —")
+		ok = ok and scene.get_node_or_null("ExitDoor") != null
+		var exit_door := scene.get_node_or_null("ExitDoor")
+		ok = ok and exit_door != null and str(exit_door.prompt_text()).contains("запечатана")
+		ok = ok and scene.get_node_or_null("ClearChoice") == null
 		var chest := scene.get_node_or_null("LootChest")
 		ok = ok and chest != null and str(chest.prompt_text()).begins_with("F —")
 		var dungeon_camera := scene.get_node_or_null("CameraRig")
@@ -107,6 +115,13 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and scene.get_node_or_null("CheatMenu/Panel/Scroll/VBox/LockAssistButton") != null
 		ok = ok and scene.get_node_or_null("Hud/HealthBar") != null
 		ok = ok and scene.get_node_or_null("Hud/RollBar") != null
+		ok = ok and scene.get_node_or_null("Hud/CoinsLabel") != null
+		ok = ok and scene.get_node_or_null("Hud/PartsLabel") != null
+		ok = ok and scene.get_node_or_null("Hud/StoneLabel") != null
+		var dungeon_coins := scene.get_node_or_null("Hud/CoinsLabel") as Label
+		ok = ok and dungeon_coins != null and dungeon_coins.text.begins_with("Кристаллы:")
+		var stone_label := scene.get_node_or_null("Hud/StoneLabel") as Label
+		ok = ok and stone_label != null and stone_label.visible and stone_label.text.contains("Камень возврата")
 	elif path.ends_with("main_menu.tscn"):
 		ok = scene.get_node_or_null("Center/VBox/ContinueButton") != null
 		ok = ok and scene.get_node_or_null("Center/VBox/NewGameButton") != null
@@ -117,7 +132,11 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and scene.get_node_or_null("SettingsMenu/Panel/Center/VBox/MouseSensitivitySlider") != null
 	elif path.ends_with("game_over.tscn"):
 		ok = scene.get_node_or_null("Center/VBox/RestartButton") != null
-		ok = ok and scene.get_node_or_null("Center/VBox/MenuButton") != null
+		ok = ok and scene.get_node_or_null("Center/VBox/Title") != null
+		ok = ok and scene.get_node_or_null("Center/VBox/Stats") != null
+		var restart := scene.get_node_or_null("Center/VBox/RestartButton") as Button
+		ok = ok and restart != null and restart.text == "Начать заново"
+		ok = ok and scene.get_node_or_null("Center/VBox/MenuButton") == null
 	elif path.ends_with("settings_menu.tscn"):
 		ok = scene.get_node_or_null("Panel/Center/VBox/MouseSensitivitySlider") != null
 		ok = ok and scene.get_node_or_null("Panel/Center/VBox/BackButton") != null
@@ -156,6 +175,7 @@ func _check_camera_relative_move(path: String) -> bool:
 	for enemy in get_nodes_in_group("enemies"):
 		enemy.queue_free()
 	await process_frame
+	await _dismiss_clear_choice()
 	var ok := true
 	if not await _assert_move_along(player, camera, "move_forward", camera.get_flat_forward(), path, "W"):
 		ok = false
@@ -215,6 +235,7 @@ func _check_input_map() -> bool:
 	ok = ok and _action_has_key("lock_on", KEY_TAB)
 	ok = ok and not _action_has_mouse("lock_on", MOUSE_BUTTON_MIDDLE)
 	ok = ok and _action_has_key("roll", KEY_SHIFT)
+	ok = ok and _action_has_key("return_stone", KEY_H)
 	if not ok:
 		printerr("FAIL input map remap Q/E camera, F interact, LMB attack")
 		return false
@@ -265,6 +286,7 @@ func _check_orbit_camera(path: String) -> bool:
 	for enemy in get_nodes_in_group("enemies"):
 		enemy.queue_free()
 	await process_frame
+	await _dismiss_clear_choice()
 	player.global_position = Vector3(0.0, 0.1, 0.0)
 	camera.set("_yaw", deg_to_rad(45.0))
 	if camera.has_method("_apply_rig"):
@@ -306,15 +328,15 @@ func _check_game_manager() -> bool:
 		printerr("FAIL GameManager autoload")
 		return false
 	gm._reset_run()
-	var ok: bool = gm.coins == 0 and not gm.has_class()
+	var ok: bool = gm.crystals == 0 and not gm.has_class()
 	gm.choose_class("warrior")
 	ok = ok and gm.has_class() and gm.class_id == "warrior"
-	ok = ok and gm.player_damage == 2
-	gm.add_coins(30)
+	ok = ok and gm.player_damage == 20
+	gm.add_crystals(30)
 	ok = ok and gm.try_buy_forge()
-	ok = ok and gm.forge_built and gm.player_damage == 3
+	ok = ok and gm.forge_built and gm.player_damage == 30
 	ok = ok and gm.try_buy_infirmary()
-	ok = ok and gm.infirmary_built and gm.player_max_health == 8
+	ok = ok and gm.infirmary_built and is_equal_approx(gm.player_max_health, 90.0)
 	if not ok:
 		printerr("FAIL GameManager class/loot/buildings")
 		return false
@@ -449,8 +471,8 @@ func _check_enemy_combat_feedback() -> bool:
 	var shown := first.get_node_or_null("HealthDisplay") as Node3D
 	var label := first.get_node_or_null("HealthDisplay/HealthLabel") as Label3D
 	ok = ok and shown != null and shown.visible
-	ok = ok and label != null and label.text == "2 / 3"
-	if shown == null or not shown.visible or label == null or label.text != "2 / 3":
+	ok = ok and label != null and label.text == "29 / 30"
+	if shown == null or not shown.visible or label == null or label.text != "29 / 30":
 		printerr("FAIL enemy health did not appear after first hit")
 	var other_display := second.get_node_or_null("HealthDisplay") as Node3D
 	ok = ok and other_display != null and not other_display.visible
@@ -788,11 +810,119 @@ func _check_balance_data() -> bool:
 		ok = ok and gm.forge_cost == int(buildings["forge"]["cost"])
 		ok = ok and gm.chest_reward == int(rewards["chest"])
 		ok = ok and int(gm.enemy_stats("chaser").get("health", 0)) == int(enemies["chaser"]["health"])
-		ok = ok and int(gm.enemy_stats("brute").get("health", 0)) == 8
+		ok = ok and gm.default_damage == int(player_data["damage"])
+		ok = ok and gm.default_health == 50 and gm.default_damage == 10
+		ok = ok and gm.forge_damage_bonus == 10 and gm.infirmary_health_bonus == 20
+		ok = ok and int(gm.enemy_stats("chaser").get("health", 0)) == 30
+		ok = ok and int(gm.enemy_stats("chaser").get("damage", 0)) == 10
+		ok = ok and int(gm.enemy_stats("brute").get("health", 0)) == 80
+		ok = ok and int(gm.enemy_stats("brute").get("damage", 0)) == 20
+		ok = ok and int(gm.enemy_stats("mimic").get("health", 0)) == 50
+		ok = ok and int(gm.enemy_stats("mimic").get("damage", 0)) == 20
+		ok = ok and int(gm._classes["warrior"]["health"]) == 70
+		ok = ok and int(gm._classes["warrior"]["damage"]) == 20
+		ok = ok and int(gm._classes["shield"]["health"]) == 100
+		ok = ok and int(gm._classes["archer"]["damage"]) == 20
+		ok = ok and int(gm.enemy_stats("chaser").get("crystals", 0)) == 3
+		ok = ok and int(gm.enemy_stats("brute").get("crystals", 0)) == 6
+		ok = ok and int(gm.enemy_stats("mimic").get("crystals", 0)) == 8
+		ok = ok and str(gm.enemy_stats("chaser").get("part_name", "")) == "часть преследователя"
+		ok = ok and str(gm.enemy_stats("brute").get("part_name", "")) == "часть громилы"
+		ok = ok and str(gm.enemy_stats("mimic").get("part_name", "")) == "часть мимика"
 	if not ok:
 		printerr("FAIL balance data is not read from data/")
 		return false
 	print("PASS balance data")
+	return true
+
+
+func _check_crystals_and_parts() -> bool:
+	var gm := root.get_node_or_null("GameManager")
+	if gm == null:
+		printerr("FAIL GameManager for crystals")
+		return false
+	gm.clear_save_file()
+	gm._reset_run()
+	var old_save := {
+		"version": 1,
+		"coins": 11,
+		"forge_built": false,
+		"infirmary_built": false,
+		"class_id": "warrior",
+	}
+	var file := FileAccess.open("user://save.json", FileAccess.WRITE)
+	if file == null:
+		printerr("FAIL write old coin save")
+		return false
+	file.store_string(JSON.stringify(old_save))
+	file.close()
+	var ok: bool = gm.load_game()
+	ok = ok and gm.crystals == 11 and gm.class_id == "warrior"
+	if gm.crystals != 11:
+		printerr("FAIL old coin save did not load as crystals")
+
+	gm._reset_run()
+	gm.progress_loaded = true
+	gm.ui_busy = false
+	gm.is_dead = false
+	gm.god_mode = true
+	gm.heal_player_full()
+	var packed := load("res://scenes/dungeon.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load dungeon for crystals")
+		return false
+	paused = false
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var enemy := scene.get_node_or_null("Enemy")
+	var player := scene.get_node_or_null("Player") as Node3D
+	if enemy == null or player == null or not enemy.has_method("kill_now"):
+		printerr("FAIL dungeon nodes for crystal drop")
+		scene.queue_free()
+		await process_frame
+		return false
+	enemy.kill_now()
+	await process_frame
+	await physics_frame
+	var crystal := scene.get_node_or_null("CoinPickup") as Node3D
+	var part := scene.get_node_or_null("PartPickup") as Node3D
+	ok = ok and crystal != null and part != null
+	if crystal == null or part == null:
+		printerr("FAIL enemy did not drop crystal and part")
+	else:
+		var crystal_pos: Vector3 = crystal.global_position
+		var part_pos: Vector3 = part.global_position
+		player.global_position = crystal_pos
+		for _i in 8:
+			await physics_frame
+		if is_instance_valid(part):
+			player.global_position = part_pos
+			for _j in 8:
+				await physics_frame
+		ok = ok and gm.crystals == 3
+		ok = ok and gm.part_count("chaser") == 1
+		ok = ok and gm.parts_summary().contains("часть преследователя")
+		if gm.crystals != 3 or gm.part_count("chaser") != 1:
+			printerr("FAIL pickup did not add crystals or parts, crystals=", gm.crystals, " parts=", gm.part_count("chaser"))
+	var hud_coins := scene.get_node_or_null("Hud/CoinsLabel") as Label
+	var hud_parts := scene.get_node_or_null("Hud/PartsLabel") as Label
+	ok = ok and hud_coins != null and hud_coins.text == "Кристаллы: 3"
+	ok = ok and hud_parts != null and hud_parts.text.contains("часть преследователя")
+	if hud_coins == null or hud_coins.text != "Кристаллы: 3":
+		printerr("FAIL HUD did not show crystals")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	gm.god_mode = false
+	gm.progress_loaded = false
+	gm._reset_run()
+	gm.clear_save_file()
+	if not ok:
+		printerr("FAIL crystals and parts")
+		return false
+	print("PASS crystals and parts")
 	return true
 
 
@@ -896,10 +1026,10 @@ func _check_roll_and_hitstop() -> bool:
 		scene.queue_free()
 		await process_frame
 		return false
-	var health_before: int = gm.player_health
+	var health_before: float = gm.player_health
 	await _tap_action("roll")
 	player.receive_hit(1)
-	var ok: bool = gm.player_health == health_before
+	var ok: bool = is_equal_approx(gm.player_health, health_before)
 	if not ok:
 		printerr("FAIL roll did not grant invulnerability")
 	for _i in 24:
@@ -957,10 +1087,10 @@ func _check_enemy_windup() -> bool:
 	await process_frame
 	player.global_position = Vector3(0.0, 0.1, 0.0)
 	enemy.global_position = Vector3(0.0, 0.1, -1.0)
-	var health_before: int = gm.player_health
+	var health_before: float = gm.player_health
 	await physics_frame
 	await physics_frame
-	var ok: bool = gm.player_health == health_before
+	var ok: bool = is_equal_approx(gm.player_health, health_before)
 	if not ok:
 		printerr("FAIL enemy hit before windup finished")
 	var hit := false
@@ -990,20 +1120,82 @@ func _check_save_and_class_reset() -> bool:
 	gm.clear_save_file()
 	gm._reset_run()
 	gm.choose_class("rogue")
-	gm.add_coins(20)
+	gm.add_crystals(20)
+	gm.add_part("chaser")
 	gm.forge_built = true
 	gm.save_game()
 	gm._reset_run()
 	var ok: bool = gm.load_game()
-	ok = ok and gm.class_id == "rogue" and gm.coins == 20 and gm.forge_built
+	ok = ok and gm.class_id == "rogue" and gm.crystals == 20 and gm.forge_built
+	ok = ok and gm.part_count("chaser") == 1
+	gm.witch_curse_test = false
 	gm.player_health = 1
-	gm.damage_player(1)
-	ok = ok and gm.class_id == "rogue" and gm.coins == 0 and not gm.forge_built
-	ok = ok and gm.has_save()
+	gm.damage_player(1.0, "enemy", "Преследователь")
+	await process_frame
+	await process_frame
+	var death_screen := root.get_node_or_null("GameOver")
+	ok = ok and death_screen != null and not gm.has_save()
+	ok = ok and str(gm.death_stats.get("phrase", "")) == "Подземелье забрало тебя"
+	ok = ok and str(gm.death_stats.get("killer", "")) == "Преследователь"
+	ok = ok and str(gm.death_stats.get("class_title", "")) == "Ловкач"
+	if death_screen == null or gm.has_save():
+		printerr("FAIL death did not wipe the save before the death screen")
+	if death_screen != null:
+		var title := death_screen.get_node_or_null("Center/VBox/Title") as Label
+		ok = ok and title != null and title.text == "Подземелье забрало тебя"
+		var restart := death_screen.get_node_or_null("Center/VBox/RestartButton") as Button
+		if restart:
+			restart.pressed.emit()
+		await process_frame
+		await process_frame
+	var death_menu := root.get_node_or_null("MainMenu")
+	ok = ok and death_menu != null
+	if death_menu == null:
+		printerr("FAIL death screen did not return to the main menu")
+	if death_menu:
+		death_menu.queue_free()
+		await process_frame
+	if root.get_node_or_null("GameOver"):
+		root.get_node_or_null("GameOver").queue_free()
+		await process_frame
+	paused = false
+	gm.is_dead = false
+	gm.ui_busy = false
+	gm.choose_class("rogue")
+	gm.add_crystals(20)
+	gm.forge_built = true
+	gm.save_game()
+	gm.set_witch_curse_test(true)
+	gm.crystals = 3
+	gm.coins = 3
+	gm.player_health = 1
+	gm.damage_player(1.0, "enemy", "Громила")
+	await process_frame
+	await process_frame
+	var curse_screen := root.get_node_or_null("GameOver")
+	ok = ok and curse_screen != null and gm.has_save()
+	if curse_screen != null:
+		var curse_title := curse_screen.get_node_or_null("Center/VBox/Title") as Label
+		ok = ok and curse_title != null and curse_title.text == "Ведьма не отпускает тебя…"
+	var curse_started := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - curse_started < 2200 and root.get_node_or_null("Village") == null:
+		await process_frame
+	ok = ok and gm.class_id == "rogue" and gm.crystals == 20 and gm.forge_built and gm.has_save()
+	if gm.class_id != "rogue" or gm.crystals != 20 or not gm.forge_built:
+		printerr("FAIL test curse did not roll back to the last save")
+	gm.set_witch_curse_test(false)
+	var cursed_village := root.get_node_or_null("Village")
+	if cursed_village:
+		cursed_village.queue_free()
+		await process_frame
+	if root.get_node_or_null("GameOver"):
+		root.get_node_or_null("GameOver").queue_free()
+		await process_frame
+	paused = false
 	gm.start_new_game()
 	await process_frame
 	await process_frame
-	ok = ok and not gm.has_class() and gm.coins == 0 and not gm.forge_built
+	ok = ok and not gm.has_class() and gm.crystals == 0 and not gm.forge_built
 	var new_game_save: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
 	ok = ok and new_game_save is Dictionary and str(new_game_save.get("class_id", "x")) == ""
 	if gm.has_class():
@@ -1045,7 +1237,7 @@ func _check_review_fixes() -> bool:
 	gm._reset_run()
 	gm.progress_loaded = false
 	gm.choose_class("warrior")
-	gm.add_coins(9)
+	gm.add_crystals(9)
 	gm.save_game()
 	var before := FileAccess.get_file_as_string("user://save.json")
 	gm._reset_run()
@@ -1056,11 +1248,12 @@ func _check_review_fixes() -> bool:
 	if not ok:
 		printerr("FAIL closing the menu overwrote the save")
 	gm.progress_loaded = true
+	gm.crystals = 4
 	gm.coins = 4
 	gm.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	var saved_close: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
-	ok = ok and saved_close is Dictionary and int(saved_close.get("coins", -1)) == 4
-	if not (saved_close is Dictionary and int(saved_close.get("coins", -1)) == 4):
+	ok = ok and saved_close is Dictionary and int(saved_close.get("crystals", -1)) == 4
+	if not (saved_close is Dictionary and int(saved_close.get("crystals", -1)) == 4):
 		printerr("FAIL closing a loaded level did not save progress")
 	gm.progress_loaded = false
 
@@ -1157,7 +1350,7 @@ func _check_review_fixes() -> bool:
 	var shot_to := enemy.global_position + Vector3(0.0, 0.75, 0.0)
 	shot.global_position = shot_from
 	if shot.has_method("setup"):
-		shot.setup(shot_to - shot_from, 1)
+		shot.setup(shot_to - shot_from, 20)
 	var arrow_hit := false
 	for _i in 20:
 		await physics_frame
@@ -1183,6 +1376,541 @@ func _check_review_fixes() -> bool:
 	await process_frame
 	paused = false
 	return ok
+
+
+func _dismiss_clear_choice() -> void:
+	var gm := root.get_node_or_null("GameManager")
+	for _i in 4:
+		await process_frame
+		var choice := root.get_node_or_null("Dungeon/ClearChoice")
+		if choice:
+			choice.queue_free()
+			await process_frame
+			break
+	if gm:
+		gm.ui_busy = false
+		gm.set_notice("")
+
+
+func _free_named(node_name: String) -> void:
+	var node := root.get_node_or_null(node_name)
+	if node:
+		node.queue_free()
+		await process_frame
+
+
+func _check_return_stone() -> bool:
+	var gm := root.get_node_or_null("GameManager")
+	var packed := load("res://scenes/dungeon.tscn") as PackedScene
+	if gm == null or packed == null:
+		printerr("FAIL return stone setup")
+		return false
+	paused = false
+	gm.ui_busy = false
+	gm.is_dead = false
+	gm.god_mode = true
+	gm.heal_player_full()
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var ok: bool = gm.has_return_stone
+	if not ok:
+		printerr("FAIL dungeon entry did not grant the return stone")
+	var player := scene.get_node_or_null("Player") as Node3D
+	if player == null:
+		printerr("FAIL return stone player missing")
+		scene.queue_free()
+		await process_frame
+		return false
+
+	Input.action_press("return_stone")
+	var hold_started := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - hold_started < 900:
+		await physics_frame
+	ok = ok and gm.has_return_stone and gm.return_stone_hold > 0.2 and gm.return_stone_hold < 2.5
+	ok = ok and root.get_node_or_null("Dungeon") != null
+	if gm.return_stone_hold <= 0.2 or gm.return_stone_hold >= 2.5:
+		printerr("FAIL short hold did not charge the stone, hold=", gm.return_stone_hold)
+	Input.action_release("return_stone")
+	await physics_frame
+	await physics_frame
+	ok = ok and gm.return_stone_hold <= 0.001
+	if gm.return_stone_hold > 0.001:
+		printerr("FAIL releasing H did not cancel the stone hold")
+
+	gm.god_mode = false
+	gm.heal_player_full()
+	Input.action_press("return_stone")
+	var interrupt_started := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - interrupt_started < 400:
+		await physics_frame
+	gm.damage_player(10)
+	await physics_frame
+	ok = ok and gm.return_stone_hold <= 0.001 and root.get_node_or_null("Dungeon") != null
+	if gm.return_stone_hold > 0.001:
+		printerr("FAIL damage did not interrupt the stone hold")
+	var stay_started := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - stay_started < 2600:
+		await physics_frame
+	ok = ok and root.get_node_or_null("Dungeon") != null and gm.has_return_stone
+	if root.get_node_or_null("Dungeon") == null:
+		printerr("FAIL interrupted hold still returned home")
+	Input.action_release("return_stone")
+	await physics_frame
+
+	gm.god_mode = true
+	Input.action_press("return_stone")
+	var full_started := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - full_started < 2800 and root.get_node_or_null("Village") == null:
+		await physics_frame
+	Input.action_release("return_stone")
+	await process_frame
+	await process_frame
+	ok = ok and not gm.has_return_stone and root.get_node_or_null("Village") != null
+	if gm.has_return_stone or root.get_node_or_null("Village") == null:
+		printerr("FAIL full stone hold did not return home and take the stone")
+	await _free_named("Village")
+	await _free_named("Dungeon")
+
+	scene = packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	ok = ok and gm.has_return_stone
+	if not gm.has_return_stone:
+		printerr("FAIL next dungeon entry did not grant the stone again")
+	var exit_door := scene.get_node_or_null("ExitDoor")
+	if exit_door != null and exit_door.has_method("interact"):
+		exit_door.interact(scene.get_node_or_null("Player"))
+	await process_frame
+	await process_frame
+	ok = ok and gm.has_return_stone and root.get_node_or_null("Dungeon") != null and root.get_node_or_null("Village") == null
+	ok = ok and scene.get_node_or_null("ClearChoice") == null and not gm.ui_busy
+	if root.get_node_or_null("Village") != null or scene.get_node_or_null("ClearChoice") != null:
+		printerr("FAIL sealed exit opened a window or left the dungeon")
+	await _free_named("Dungeon")
+
+	scene = packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	for enemy in get_nodes_in_group("enemies"):
+		if enemy.has_method("kill_now"):
+			enemy.kill_now()
+	await process_frame
+	await process_frame
+	await process_frame
+	exit_door = scene.get_node_or_null("ExitDoor")
+	var choice := scene.get_node_or_null("ClearChoice")
+	ok = ok and choice == null and not gm.ui_busy
+	ok = ok and exit_door != null and exit_door.has_method("is_open") and bool(exit_door.is_open())
+	if choice != null or gm.ui_busy:
+		printerr("FAIL clear opened a choice window before the door")
+	if exit_door == null or not exit_door.has_method("is_open") or not bool(exit_door.is_open()):
+		printerr("FAIL clear did not open the exit door")
+	if exit_door != null and exit_door.has_method("interact"):
+		exit_door.interact(scene.get_node_or_null("Player"))
+	await process_frame
+	choice = scene.get_node_or_null("ClearChoice")
+	ok = ok and choice != null and gm.ui_busy
+	if choice == null:
+		printerr("FAIL door interact did not offer a choice")
+	else:
+		var deeper := choice.get_node_or_null("Panel/Center/VBox/DeeperButton") as Button
+		if deeper:
+			deeper.pressed.emit()
+		await process_frame
+		var title := choice.get_node_or_null("Panel/Center/VBox/Title") as Label
+		ok = ok and title != null and title.text == "уровень 2 в разработке"
+		if title == null or title.text != "уровень 2 в разработке":
+			printerr("FAIL deeper choice did not show the level 2 stub")
+		var village_button := choice.get_node_or_null("Panel/Center/VBox/VillageButton") as Button
+		if village_button:
+			village_button.pressed.emit()
+		await process_frame
+		await process_frame
+		ok = ok and root.get_node_or_null("Village") != null
+		if root.get_node_or_null("Village") == null:
+			printerr("FAIL deeper stub did not return to the village")
+	await _free_named("Village")
+	await _free_named("Dungeon")
+
+	scene = packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	for enemy in get_nodes_in_group("enemies"):
+		if enemy.has_method("kill_now"):
+			enemy.kill_now()
+	await process_frame
+	await process_frame
+	exit_door = scene.get_node_or_null("ExitDoor")
+	if exit_door != null and exit_door.has_method("interact"):
+		exit_door.interact(scene.get_node_or_null("Player"))
+	await process_frame
+	choice = scene.get_node_or_null("ClearChoice")
+	ok = ok and choice != null
+	if choice != null:
+		var up := choice.get_node_or_null("Panel/Center/VBox/UpButton") as Button
+		ok = ok and up != null and not up.disabled
+		if up:
+			up.pressed.emit()
+		await process_frame
+		await process_frame
+	ok = ok and not gm.has_return_stone and root.get_node_or_null("Village") != null
+	if gm.has_return_stone or root.get_node_or_null("Village") == null:
+		printerr("FAIL inserting the return stone did not go up")
+	await _free_named("Village")
+	await _free_named("Dungeon")
+	gm.god_mode = false
+	gm.ui_busy = false
+	paused = false
+	if not ok:
+		printerr("FAIL return stone")
+		return false
+	print("PASS return stone")
+	return true
+
+
+func _check_classes_v1() -> bool:
+	var gm := root.get_node_or_null("GameManager")
+	if gm == null:
+		printerr("FAIL GameManager for classes v1")
+		return false
+	paused = false
+	gm.ui_busy = false
+	gm.is_dead = false
+	gm.god_mode = false
+	gm._reset_run()
+	gm.heal_player_full()
+	var ok := true
+
+	gm.cheat_set_class("shield")
+	ok = ok and is_equal_approx(gm.armor_damage_taken, 0.55)
+	ok = ok and gm.player_max_health == 100.0
+	gm.damage_player(10.0)
+	ok = ok and is_equal_approx(gm.player_health, 94.5)
+	if not is_equal_approx(gm.player_health, 94.5):
+		printerr("FAIL heavy armor did not keep fractional damage, hp=", gm.player_health)
+	gm.heal_player_full()
+	gm.damage_player(1.0)
+	ok = ok and is_equal_approx(gm.player_health, 99.0)
+	if not is_equal_approx(gm.player_health, 99.0):
+		printerr("FAIL armor did not keep the minimum 1 HP hit, hp=", gm.player_health)
+	gm.set_blocking(true)
+	gm.heal_player_full()
+	gm.damage_player(10.0)
+	ok = ok and is_equal_approx(gm.player_health, 100.0)
+	if not is_equal_approx(gm.player_health, 100.0):
+		printerr("FAIL shield block did not zero the hit")
+	gm.set_blocking(false)
+
+	gm.cheat_set_class("warrior")
+	ok = ok and is_equal_approx(gm.armor_damage_taken, 0.75)
+	ok = ok and gm.skill_damage() == 40
+	if gm.skill_damage() != 40:
+		printerr("FAIL warrior skill damage is not double, skill=", gm.skill_damage())
+	gm.damage_player(10.0)
+	ok = ok and is_equal_approx(gm.player_health, 62.5)
+	if not is_equal_approx(gm.player_health, 62.5):
+		printerr("FAIL light armor did not take 75 percent, hp=", gm.player_health)
+
+	gm.cheat_set_class("rogue")
+	ok = ok and is_equal_approx(gm.armor_damage_taken, 1.0)
+	gm.damage_player(10.0)
+	ok = ok and is_equal_approx(gm.player_health, 40.0)
+	if not is_equal_approx(gm.player_health, 40.0):
+		printerr("FAIL rogue armor should pass full damage, hp=", gm.player_health)
+
+	gm.cheat_set_class("archer")
+	ok = ok and is_equal_approx(gm.armor_damage_taken, 1.0)
+	ok = ok and str(gm.skill_name) == "Сокрытие"
+	gm.damage_player(10.0)
+	ok = ok and is_equal_approx(gm.player_health, 40.0)
+
+	var village_packed := load("res://scenes/village.tscn") as PackedScene
+	if village_packed == null:
+		printerr("FAIL load village for classes v1")
+		return false
+	gm.cheat_set_class("rogue")
+	gm.god_mode = true
+	var village := village_packed.instantiate()
+	root.add_child(village)
+	await process_frame
+	await physics_frame
+	var village_player := village.get_node_or_null("Player") as CharacterBody3D
+	if village_player == null:
+		printerr("FAIL village player for rogue dash")
+		village.queue_free()
+		await process_frame
+		return false
+	village_player.global_position = Vector3(0.0, 0.1, 0.0)
+	village_player.rotation.y = 0.0
+	await physics_frame
+	var dash_start := village_player.global_position
+	await _tap_action("skill")
+	var saw_ghost := false
+	var dash_until := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - dash_until < 280:
+		await physics_frame
+		for child in village.get_children():
+			if child.name == "PhaseGhost":
+				saw_ghost = true
+	var dash_moved := village_player.global_position.distance_to(dash_start)
+	ok = ok and saw_ghost
+	if not saw_ghost:
+		printerr("FAIL rogue dash did not leave phase afterimages")
+	var roll_cool := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - roll_cool < 50:
+		await physics_frame
+	village_player.global_position = Vector3(0.0, 0.1, 0.0)
+	village_player.rotation.y = 0.0
+	await physics_frame
+	var roll_start := village_player.global_position
+	await _tap_action("roll")
+	var roll_until := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - roll_until < 320:
+		await physics_frame
+	var roll_moved := village_player.global_position.distance_to(roll_start)
+	ok = ok and dash_moved > roll_moved + 0.4
+	if dash_moved <= roll_moved + 0.4:
+		printerr("FAIL rogue dash was not longer than roll, dash=", dash_moved, " roll=", roll_moved)
+	village.queue_free()
+	await process_frame
+
+	var packed := load("res://scenes/dungeon.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load dungeon for classes v1")
+		return false
+	gm.ui_busy = false
+	gm.god_mode = true
+	gm.heal_player_full()
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	var enemy := scene.get_node_or_null("Enemy") as Node3D
+	var brute := scene.get_node_or_null("EnemyBrute") as Node3D
+	if player == null or enemy == null or brute == null:
+		printerr("FAIL classes v1 dungeon nodes")
+		scene.queue_free()
+		await process_frame
+		return false
+	for node in get_nodes_in_group("enemies"):
+		if node != enemy and node != brute:
+			node.set_physics_process(false)
+			node.global_position = Vector3(40.0, 0.1, 40.0)
+	brute.set_physics_process(false)
+	brute.global_position = Vector3(-20.0, 0.1, -20.0)
+	enemy.set_physics_process(true)
+	var health := enemy.get_node_or_null("Health")
+	if health:
+		health.set("max_health", 200)
+		health.set("current", 200)
+	gm._restore_hitstop()
+
+	gm.cheat_set_class("shield")
+	player.global_position = Vector3(0.0, 0.1, 0.0)
+	player.rotation.y = 0.0
+	enemy.global_position = Vector3(0.0, 0.1, -2.0)
+	await physics_frame
+	var shield_start := enemy.global_position
+	enemy.receive_hit(gm.player_damage)
+	ok = ok and enemy.has_method("is_stunned") and bool(enemy.is_stunned())
+	if not enemy.has_method("is_stunned") or not bool(enemy.is_stunned()):
+		printerr("FAIL shield hit did not stun the enemy")
+	gm._restore_hitstop()
+	for _i in 12:
+		await physics_frame
+	var shield_knock := enemy.global_position.distance_to(shield_start)
+	enemy.set_physics_process(true)
+	gm.cheat_set_class("warrior")
+	enemy.global_position = Vector3(0.0, 0.1, -2.0)
+	await physics_frame
+	var warrior_start := enemy.global_position
+	enemy.receive_hit(gm.player_damage)
+	gm._restore_hitstop()
+	for _i in 12:
+		await physics_frame
+	var warrior_knock := enemy.global_position.distance_to(warrior_start)
+	ok = ok and shield_knock > warrior_knock + 0.15
+	if shield_knock <= warrior_knock + 0.15:
+		printerr("FAIL shield knockback was not stronger, shield=", shield_knock, " warrior=", warrior_knock)
+
+	enemy.set_physics_process(true)
+	gm.cheat_set_class("rogue")
+	if health:
+		health.set("max_health", 200)
+		health.set("current", 200)
+	enemy.global_position = Vector3(0.0, 0.1, -2.0)
+	enemy.receive_hit(gm.player_damage)
+	ok = ok and enemy.has_method("bleed_stacks") and int(enemy.bleed_stacks()) == 1
+	gm._restore_hitstop()
+	var bleed_before := int(health.get("current")) if health else -1
+	var bleed_started := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - bleed_started < 1100:
+		await physics_frame
+	var bleed_after := int(health.get("current")) if health else -1
+	ok = ok and bleed_after <= bleed_before - 10
+	if bleed_after > bleed_before - 10:
+		printerr("FAIL rogue bleed did not tick, before=", bleed_before, " after=", bleed_after)
+	enemy.receive_hit(gm.player_damage)
+	enemy.receive_hit(gm.player_damage)
+	ok = ok and int(enemy.bleed_stacks()) == 3
+	if int(enemy.bleed_stacks()) != 3:
+		printerr("FAIL rogue bleed stacks did not reach 3, stacks=", enemy.bleed_stacks())
+
+	gm.cheat_set_class("warrior")
+	if health:
+		health.set("current", 200)
+	player.global_position = Vector3(0.0, 0.1, 0.0)
+	player.rotation.y = 0.0
+	enemy.global_position = Vector3(0.0, 0.1, -1.05)
+	await physics_frame
+	await _tap_action("skill")
+	var skill_hit := false
+	for _i in 24:
+		await physics_frame
+		if health and int(health.get("current")) <= 160:
+			skill_hit = true
+			break
+	ok = ok and skill_hit
+	if not skill_hit:
+		printerr("FAIL warrior skill did not deal double damage, hp=", health.get("current") if health else -1)
+	gm._restore_hitstop()
+	for _i in 16:
+		await physics_frame
+
+	gm.cheat_set_class("archer")
+	player.global_position = Vector3(0.0, 0.1, 2.0)
+	player.rotation.y = 0.0
+	enemy.global_position = Vector3(0.0, 0.1, -1.5)
+	if health:
+		health.set("current", 200)
+	await physics_frame
+	await _tap_action("attack")
+	var saw_bolt := false
+	var hitbox_on := false
+	for _i in 20:
+		await physics_frame
+		if player.has_method("is_hitbox_active") and bool(player.is_hitbox_active()):
+			hitbox_on = true
+		for child in scene.get_children():
+			if child.name == "Projectile" or child.get_script() == load("res://entities/player/projectile.gd"):
+				saw_bolt = true
+	ok = ok and saw_bolt and not hitbox_on
+	if not saw_bolt:
+		printerr("FAIL archer LMB did not fire a bolt")
+	if hitbox_on:
+		printerr("FAIL archer LMB enabled the melee hitbox")
+	await physics_frame
+	var projectiles_before_skill := 0
+	for child in scene.get_children():
+		if child.get_script() == load("res://entities/player/projectile.gd"):
+			projectiles_before_skill += 1
+	var skill_cool := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - skill_cool < 50:
+		await physics_frame
+	if player.get("_skill_left") != null:
+		player.set("_skill_left", 0.0)
+	await _tap_action("skill")
+	await physics_frame
+	var projectiles_after_skill := 0
+	for child in scene.get_children():
+		if child.get_script() == load("res://entities/player/projectile.gd"):
+			projectiles_after_skill += 1
+	ok = ok and projectiles_after_skill <= projectiles_before_skill and gm.concealed
+	if projectiles_after_skill > projectiles_before_skill:
+		printerr("FAIL archer skill still fired a bolt")
+	if not gm.concealed:
+		printerr("FAIL archer skill did not start concealment")
+
+	gm._restore_hitstop()
+	player.global_position = Vector3(0.0, 0.1, 4.0)
+	enemy.global_position = Vector3(0.0, 0.1, 0.0)
+	enemy.set_physics_process(true)
+	for _i in 16:
+		await physics_frame
+	ok = ok and enemy.has_method("can_see_player") and not bool(enemy.can_see_player(player))
+	if not enemy.has_method("can_see_player") or bool(enemy.can_see_player(player)):
+		printerr("FAIL can_see_player was true during concealment")
+	ok = ok and enemy.velocity.length() < 0.2
+	if enemy.velocity.length() >= 0.2:
+		printerr("FAIL concealment did not stop the chase, speed=", enemy.velocity.length())
+	player.set("_skill_left", 0.0)
+	await _tap_action("attack")
+	await physics_frame
+	ok = ok and not gm.concealed
+	if gm.concealed:
+		printerr("FAIL attack did not end concealment")
+
+	enemy.set_physics_process(false)
+	enemy.defense = 15
+	if health:
+		health.set("current", 200)
+	player.global_position = Vector3(8.0, 0.1, 8.0)
+	enemy.global_position = Vector3(0.0, 0.1, -2.0)
+	await physics_frame
+	var pierce_before := int(health.get("current")) if health else -1
+	var shot := (load("res://entities/player/projectile.tscn") as PackedScene).instantiate() as Area3D
+	scene.add_child(shot)
+	var shot_from := enemy.global_position + Vector3(0.0, 0.75, 1.8)
+	var shot_to := enemy.global_position + Vector3(0.0, 0.75, 0.0)
+	shot.global_position = shot_from
+	if shot.has_method("setup"):
+		shot.setup(shot_to - shot_from, 20, 16.0, 1.2, true)
+	var pierce_hit := false
+	for _i in 24:
+		await physics_frame
+		if health and int(health.get("current")) <= pierce_before - 20:
+			pierce_hit = true
+			break
+	ok = ok and pierce_hit
+	if not pierce_hit:
+		printerr("FAIL piercing bolt did not ignore defense, hp=", health.get("current") if health else -1)
+	gm._restore_hitstop()
+
+	enemy.defense = 0
+	enemy.set_physics_process(true)
+	if health:
+		health.set("current", 200)
+	player.global_position = Vector3(0.0, 0.1, 0.4)
+	player.rotation.y = 0.0
+	enemy.global_position = Vector3(0.0, 0.1, -0.7)
+	await physics_frame
+	for _i in 12:
+		await physics_frame
+	var push_start := enemy.global_position
+	await _tap_action("attack")
+	var pushed := false
+	for _i in 20:
+		await physics_frame
+		if enemy.global_position.distance_to(push_start) > 0.2:
+			pushed = true
+			break
+	ok = ok and pushed
+	if not pushed:
+		printerr("FAIL point-blank bolt did not push the enemy")
+	gm._restore_hitstop()
+
+	gm.reset_class()
+	ok = ok and not gm.has_class()
+	if gm.has_class():
+		printerr("FAIL class reset stopped working")
+	gm.god_mode = false
+	gm.ui_busy = false
+	scene.queue_free()
+	await process_frame
+	await _free_named("Village")
+	await _free_named("Dungeon")
+	paused = false
+	if not ok:
+		printerr("FAIL classes v1")
+		return false
+	print("PASS classes v1")
+	return true
 
 
 func _tap_action(action: String) -> void:

@@ -7,7 +7,7 @@ func _ready() -> void:
 	%ForgeButton.pressed.connect(_buy_forge)
 	%InfirmaryButton.pressed.connect(_buy_infirmary)
 	%CloseButton.pressed.connect(_close)
-	GameManager.coins_changed.connect(_on_coins_changed)
+	GameManager.crystals_changed.connect(_on_coins_changed)
 	GameManager.village_changed.connect(_refresh)
 	_refresh()
 	%CloseButton.grab_focus()
@@ -24,14 +24,14 @@ func _buy_forge() -> void:
 	if GameManager.try_buy_forge():
 		_refresh()
 	else:
-		%StatusLabel.text = "Не хватает монет или кузница уже стоит"
+		%StatusLabel.text = "Не хватает кристаллов или кузница уже стоит"
 
 
 func _buy_infirmary() -> void:
 	if GameManager.try_buy_infirmary():
 		_refresh()
 	else:
-		%StatusLabel.text = "Не хватает монет или лазарет уже стоит"
+		%StatusLabel.text = "Не хватает кристаллов или лазарет уже стоит"
 
 
 func _on_coins_changed(_amount: int) -> void:
@@ -39,18 +39,18 @@ func _on_coins_changed(_amount: int) -> void:
 
 
 func _refresh() -> void:
-	%CoinsLabel.text = "Монеты: %d" % GameManager.coins
+	%CoinsLabel.text = "Кристаллы: %d" % GameManager.crystals
 	if GameManager.forge_built:
 		%ForgeButton.text = "Кузница построена (+%d урон)" % GameManager.forge_damage_bonus
 		%ForgeButton.disabled = true
 	else:
-		%ForgeButton.text = "Кузница — %d монет (+%d урон)" % [GameManager.forge_cost, GameManager.forge_damage_bonus]
+		%ForgeButton.text = "Кузница — %d кристаллов (+%d урон)" % [GameManager.forge_cost, GameManager.forge_damage_bonus]
 		%ForgeButton.disabled = false
 	if GameManager.infirmary_built:
 		%InfirmaryButton.text = "Лазарет построен (+%d макс. HP)" % GameManager.infirmary_health_bonus
 		%InfirmaryButton.disabled = true
 	else:
-		%InfirmaryButton.text = "Лазарет — %d монет (+%d макс. HP)" % [GameManager.infirmary_cost, GameManager.infirmary_health_bonus]
+		%InfirmaryButton.text = "Лазарет — %d кристаллов (+%d макс. HP)" % [GameManager.infirmary_cost, GameManager.infirmary_health_bonus]
 		%InfirmaryButton.disabled = false
 	%StatusLabel.text = "Потрать добычу из подземелья на деревню"
 

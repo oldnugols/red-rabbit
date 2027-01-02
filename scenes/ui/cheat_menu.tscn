@@ -62,7 +62,7 @@ text = "Создать врага"
 [node name="CoinsButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Дать 20 монет"
+text = "Дать 20 кристаллов"
 
 [node name="ShieldButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
@@ -98,4 +98,9 @@ text = "Захват цели: вкл"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Сбросить класс"
+
+[node name="CurseButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Проклятие Ведьмы (тест): выкл"
 

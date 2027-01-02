@@ -38,7 +38,7 @@ func interact(_player: Node) -> void:
 	_give_loot()
 
 
-func receive_hit(_amount: int) -> void:
+func receive_hit(_amount: int, _pierce: bool = false) -> void:
 	# Удар по закрытому мимику тоже раскрывает его.
 	if is_mimic and not _opened:
 		_opened = true

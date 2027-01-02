@@ -1,12 +1,13 @@
 extends "res://scenes/level_base.gd"
 
-const NPC_EXIT := preload("res://entities/npc/npc_exit.tscn")
+const EXIT_DOOR := preload("res://entities/exit_door/exit_door.tscn")
 const ENEMY_SCENE := preload("res://entities/enemy/enemy.tscn")
 const BRUTE_SCENE := preload("res://entities/enemy/enemy_brute.tscn")
 const CHEST_SCENE := preload("res://entities/chest/chest.tscn")
 const MIMIC_SCENE := preload("res://entities/chest/mimic_chest.tscn")
 
 var _cleared_announced: bool = false
+var _exit_door: Node3D
 
 
 func _ready() -> void:
@@ -17,14 +18,16 @@ func _ready() -> void:
 
 
 func _after_world_ready() -> void:
-	var exit_npc := NPC_EXIT.instantiate() as Node3D
-	exit_npc.position = Vector3(0.0, 0.0, 7.5)
-	add_child(exit_npc)
+	_exit_door = EXIT_DOOR.instantiate() as Node3D
+	_exit_door.name = "ExitDoor"
+	_exit_door.position = Vector3(0.0, 0.0, 9.6)
+	add_child(_exit_door)
 	spawn_enemy(Vector3(-3.5, 0.1, -2.0))
 	spawn_enemy(Vector3(3.5, 0.1, -3.5))
 	_spawn_brute(Vector3(0.0, 0.1, -6.5))
 	_spawn_chest(CHEST_SCENE, "LootChest", Vector3(-6.5, 0.0, 1.5))
 	_spawn_chest(MIMIC_SCENE, "MimicChest", Vector3(6.5, 0.0, 1.5))
+	GameManager.grant_return_stone()
 	print("DUNGEON_READY")
 
 
@@ -33,7 +36,13 @@ func _process(_delta: float) -> void:
 		return
 	if get_tree().get_nodes_in_group("enemies").is_empty():
 		_cleared_announced = true
-		GameManager.set_notice("Уровень зачищен — можно уйти через выход")
+		GameManager.set_notice("Дверь выхода открыта")
+		if _exit_door != null and _exit_door.has_method("open_door"):
+			_exit_door.open_door()
+
+
+func is_cleared() -> bool:
+	return _cleared_announced
 
 
 func spawn_enemy(pos: Vector3) -> void:
