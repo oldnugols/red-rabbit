@@ -3,6 +3,7 @@ extends CharacterBody3D
 const CRYSTAL_SCENE := preload("res://entities/loot/coin_pickup.tscn")
 const PART_SCENE := preload("res://entities/loot/part_pickup.tscn")
 const DEBUG_SHAPES := preload("res://systems/debug_shapes.gd")
+const PHASE_SHADER := preload("res://entities/player/phase_afterimage.gdshader")
 const FLASH_TIME := 0.08
 const KNOCKBACK_TIME := 0.18
 const KNOCKBACK_SPEED := 7.5
@@ -17,6 +18,8 @@ const KNOCKBACK_SPEED := 7.5
 @export var part_id: String = "chaser"
 @export var windup_time: float = 0.28
 @export var knockback_scale: float = 1.0
+@export var duty: String = "post"
+@export var patrol_points: PackedVector3Array = PackedVector3Array()
 
 @onready var _health: Health = $Health
 @onready var _mesh: MeshInstance3D = $Mesh
@@ -42,6 +45,28 @@ var _bleed_time_left: float = 0.0
 var _bleed_damage: int = 10
 var _bleed_label: Label3D
 
+var sense: String = "vision"
+var view_angle: float = 72.0
+var _state: String = "calm"
+var _suspicion: float = 0.0
+var _alert_left: float = 0.0
+var _last_known: Vector3 = Vector3.ZERO
+var _has_last_known: bool = false
+var _search_left: float = 0.0
+var _search_points: Array[Vector3] = []
+var _search_index: int = 0
+var _search_pause: float = 0.0
+var _patrol_index: int = 0
+var _ambush: bool = false
+var _nav: NavigationAgent3D
+var _debug_root: Node3D
+var _state_label: Label3D
+var _ghost: MeshInstance3D
+var _last_marker: MeshInstance3D
+var _ray_debug: Array[MeshInstance3D] = []
+var _cover_weight: float = 0.0
+var _ray_hits: Array[bool] = [false, false, false]
+
 
 func _ready() -> void:
 	add_to_group("enemies")
@@ -53,6 +78,47 @@ func _ready() -> void:
 	_health.died.connect(_on_died)
 	_health.damaged.connect(_on_damaged)
 	_setup_debug_hurtbox()
+	_setup_nav()
+	_setup_perception_debug()
+	if enemy_kind == "mimic":
+		start_ambush()
+
+
+func start_ambush() -> void:
+	_ambush = true
+	_state = "chase"
+	_suspicion = 1.0
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if player:
+		_remember(player.global_position)
+
+
+func hear_noise(at: Vector3, radius: float) -> void:
+	if _health.is_dead() or radius <= 0.0:
+		return
+	var dist := global_position.distance_to(at)
+	var hear_radius := radius
+	var los := WorldSenses.has_world_los(
+		get_world_3d(),
+		global_position + Vector3(0.0, _eye_height(), 0.0),
+		at + Vector3(0.0, 0.9, 0.0),
+		[get_rid()]
+	)
+	if sense == "echo":
+		if GameManager.player_gait == "idle" or GameManager.player_gait == "sneak":
+			hear_radius *= WorldSenses.perception_float("echo_still_mult", 0.28)
+	elif not los:
+		hear_radius *= WorldSenses.perception_float("hear_wall_mult", 0.52)
+	if dist > hear_radius:
+		return
+	_remember(at)
+	if _state == "chase":
+		return
+	_suspicion = minf(_suspicion + 0.45, 1.0)
+	if _suspicion >= 1.0 or dist <= hit_range + 0.4:
+		_enter_chase()
+	elif _state == "calm" or _state == "alert":
+		_state = "suspect"
 
 
 func _apply_balance() -> void:
@@ -68,12 +134,15 @@ func _apply_balance() -> void:
 	part_id = str(stats.get("part", enemy_kind))
 	windup_time = float(stats.get("windup", windup_time))
 	knockback_scale = float(stats.get("knockback", knockback_scale))
+	sense = str(stats.get("sense", "vision"))
+	view_angle = float(stats.get("view_angle", WorldSenses.perception_float("view_angle", 72.0)))
 	_health.max_health = int(stats.get("health", _health.max_health))
 	_health.current = _health.max_health
 
 
 func _physics_process(delta: float) -> void:
 	_hit_cooldown = maxf(_hit_cooldown - delta, 0.0)
+	_alert_left = maxf(_alert_left - delta, 0.0)
 	_update_flash(delta)
 	var player := get_tree().get_first_node_in_group("player") as Node3D
 	if player == null or _health.is_dead() or GameManager.is_dead:
@@ -94,58 +163,8 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		move_and_slide()
 		return
-	var to_player := player.global_position - global_position
-	to_player.y = 0.0
-	var distance := to_player.length()
-	if not can_see_player(player):
-		_windup_left = 0.0
-		velocity.x = 0.0
-		velocity.z = 0.0
-		velocity.y = 0.0
-		move_and_slide()
-		return
-	if _windup_left > 0.0:
-		_windup_left -= delta
-		velocity.x = 0.0
-		velocity.z = 0.0
-		velocity.y = 0.0
-		if distance > 0.05:
-			rotation.y = atan2(to_player.x, to_player.z)
-		move_and_slide()
-		if _windup_left <= 0.0:
-			_finish_windup(player, distance)
-		return
-	if can_see_player(player) and distance > 0.05:
-		var direction := to_player.normalized()
-		velocity.x = direction.x * speed
-		velocity.z = direction.z * speed
-		rotation.y = atan2(direction.x, direction.z)
-	else:
-		velocity.x = 0.0
-		velocity.z = 0.0
-	velocity.y = 0.0
-	move_and_slide()
-	if distance <= hit_range and _hit_cooldown <= 0.0 and player.has_method("receive_hit"):
-		_start_windup()
-
-
-func _start_windup() -> void:
-	_windup_left = windup_time
-	_tween_pose(Vector3(1.16, 0.78, 1.08), 0.34, _mesh_rest_position + Vector3(0.0, 0.0, 0.1), windup_time * 0.7)
-
-
-func _finish_windup(player: Node3D, distance: float) -> void:
-	_hit_cooldown = hit_cooldown
-	_tween_pose(Vector3(0.9, 1.05, 1.22), -0.22, _mesh_rest_position + Vector3(0.0, 0.0, -0.12), 0.08)
-	if distance <= hit_range + 0.25 and player.has_method("receive_hit"):
-		player.receive_hit(hit_damage, GameManager.enemy_title(enemy_kind))
-	var tween := create_tween()
-	tween.tween_interval(0.1)
-	tween.tween_callback(_restore_pose)
-
-
-func _process(_delta: float) -> void:
-	_face_health_display()
+	_update_perception(player, delta)
+	_update_state(player, delta)
 
 
 func can_see_player(player: Node3D) -> bool:
@@ -154,13 +173,35 @@ func can_see_player(player: Node3D) -> bool:
 	var to_player := player.global_position - global_position
 	to_player.y = 0.0
 	var distance := to_player.length()
-	if distance > detect_range:
-		return false
-	if GameManager.concealed:
+	if sense != "spirit" and GameManager.concealed:
 		var notice := GameManager.class_float("conceal_notice_range", 1.6)
 		if distance > notice:
 			return false
-	return true
+	if sense == "spirit":
+		return distance <= WorldSenses.perception_float("spirit_range", 4.5)
+	_cover_weight = _sample_cover(player)
+	if _cover_weight <= 0.001:
+		return false
+	var range := _sight_range(player) * _cover_weight
+	if distance > range:
+		return false
+	if distance <= WorldSenses.perception_float("rear_radius", 2.4):
+		return true
+	if sense == "echo":
+		if GameManager.player_gait == "idle" or GameManager.player_gait == "sneak":
+			range *= 0.45
+			if distance > range:
+				return false
+		return _in_view_cone(to_player) or distance <= WorldSenses.perception_float("rear_radius", 2.4)
+	return _in_view_cone(to_player)
+
+
+func perception_state() -> String:
+	return _state
+
+
+func suspicion() -> float:
+	return _suspicion
 
 
 func is_stunned() -> bool:
@@ -201,6 +242,445 @@ func receive_hit(amount: int, pierce: bool = false) -> void:
 		_apply_class_hit_effects()
 		_tween_pose(Vector3(1.1, 0.86, 0.94), 0.3, _mesh_rest_position + Vector3(0.0, 0.0, 0.12), 0.06)
 		_schedule_pose_restore()
+		var player := get_tree().get_first_node_in_group("player") as Node3D
+		if player:
+			_remember(player.global_position)
+			_enter_chase()
+
+
+func _update_perception(player: Node3D, delta: float) -> void:
+	var seen := can_see_player(player)
+	if _ambush:
+		_remember(player.global_position)
+		if seen or not GameManager.concealed:
+			_enter_chase()
+			return
+		_ambush = false
+	if seen:
+		_remember(player.global_position)
+		var dist := global_position.distance_to(player.global_position)
+		var rise := WorldSenses.perception_float("suspicion_rise", 1.8)
+		if dist < detect_range * 0.45:
+			rise *= WorldSenses.perception_float("suspicion_close_mult", 2.4)
+		if _alert_left > 0.0:
+			rise *= WorldSenses.perception_float("alert_suspicion_mult", 1.55)
+		_suspicion = minf(_suspicion + rise * delta, 1.0)
+		if _suspicion >= 1.0:
+			_enter_chase()
+		elif _state == "calm" or _state == "alert":
+			_state = "suspect"
+		return
+	_suspicion = maxf(_suspicion - WorldSenses.perception_float("suspicion_decay", 0.65) * delta, 0.0)
+	if _state == "chase":
+		_state = "last_known"
+		_windup_left = 0.0
+	elif _state == "suspect" and _suspicion <= 0.0:
+		_state = "alert" if _alert_left > 0.0 else "calm"
+
+
+func _update_state(player: Node3D, delta: float) -> void:
+	var to_player := player.global_position - global_position
+	to_player.y = 0.0
+	var distance := to_player.length()
+	match _state:
+		"chase":
+			_chase(player, distance)
+		"last_known":
+			_go_last_known()
+		"search":
+			_search(delta)
+		"suspect":
+			_face_point(_last_known if _has_last_known else player.global_position)
+			_stop()
+		"calm", "alert":
+			_idle_duty(delta)
+		_:
+			_stop()
+
+
+func _chase(player: Node3D, distance: float) -> void:
+	if _windup_left > 0.0:
+		_windup_left -= get_physics_process_delta_time()
+		_stop()
+		if distance > 0.05:
+			_face_point(player.global_position)
+		if _windup_left <= 0.0:
+			_finish_windup(player, distance)
+		return
+	if distance > 0.05:
+		_move_toward(player.global_position)
+	else:
+		_stop()
+	if distance <= hit_range and _hit_cooldown <= 0.0 and player.has_method("receive_hit"):
+		_start_windup()
+
+
+func _go_last_known() -> void:
+	if not _has_last_known:
+		_begin_search()
+		return
+	if global_position.distance_to(_last_known) <= 0.85:
+		_begin_search()
+		return
+	_move_toward(_last_known)
+
+
+func _begin_search() -> void:
+	_state = "search"
+	_search_left = WorldSenses.perception_float("search_time", 6.5)
+	_search_pause = 0.0
+	_search_index = 0
+	_search_points.clear()
+	var count := int(WorldSenses.perception_float("search_points", 4.0))
+	count = clampi(count, 3, 4)
+	var radius := WorldSenses.perception_float("search_radius", 4.2)
+	var origin := _last_known if _has_last_known else global_position
+	for i in count:
+		var angle := TAU * float(i) / float(count) + 0.4
+		_search_points.append(origin + Vector3(cos(angle) * radius, 0.0, sin(angle) * radius))
+
+
+func _search(delta: float) -> void:
+	_search_left -= delta
+	if _search_left <= 0.0 or _search_points.is_empty():
+		_give_up()
+		return
+	if _search_pause > 0.0:
+		_search_pause -= delta
+		_stop()
+		return
+	var target := _search_points[_search_index]
+	if global_position.distance_to(target) <= 0.8:
+		_search_pause = WorldSenses.perception_float("search_pause", 0.7)
+		_search_index = (_search_index + 1) % _search_points.size()
+		_stop()
+		return
+	_move_toward(target)
+
+
+func _give_up() -> void:
+	_state = "alert"
+	_alert_left = WorldSenses.perception_float("alert_time", 8.0)
+	_suspicion = 0.0
+	_has_last_known = false
+	_stop()
+
+
+func _idle_duty(_delta: float) -> void:
+	if duty == "patrol" and patrol_points.size() > 0:
+		var target := patrol_points[_patrol_index]
+		if global_position.distance_to(target) <= 0.7:
+			_patrol_index = (_patrol_index + 1) % patrol_points.size()
+			target = patrol_points[_patrol_index]
+		_move_toward(target)
+		return
+	_stop()
+
+
+func _enter_chase() -> void:
+	_state = "chase"
+	_suspicion = 1.0
+	_ambush = false
+
+
+func _remember(pos: Vector3) -> void:
+	_last_known = pos
+	_has_last_known = true
+
+
+func _sight_range(player: Node3D) -> float:
+	var range := detect_range
+	if _alert_left > 0.0:
+		range *= WorldSenses.perception_float("alert_range_mult", 1.12)
+	if sense == "echo":
+		return range
+	return range * WorldSenses.light_range_mult(get_world_3d(), player.global_position + Vector3(0.0, 0.9, 0.0))
+
+
+func _sample_cover(player: Node3D) -> float:
+	var eye := global_position + Vector3(0.0, _eye_height(), 0.0)
+	var heights := [
+		WorldSenses.perception_float("sight_head", 1.48),
+		WorldSenses.perception_float("sight_chest", 0.95),
+		WorldSenses.perception_float("sight_legs", 0.32),
+	]
+	var weights := [
+		WorldSenses.perception_float("cover_head", 0.5),
+		WorldSenses.perception_float("cover_chest", 0.3),
+		WorldSenses.perception_float("cover_legs", 0.2),
+	]
+	var exclude: Array[RID] = [get_rid()]
+	if player is CollisionObject3D:
+		exclude.append((player as CollisionObject3D).get_rid())
+	var weight := 0.0
+	for i in 3:
+		var target := player.global_position + Vector3(0.0, heights[i], 0.0)
+		var clear := WorldSenses.has_world_los(get_world_3d(), eye, target, exclude)
+		_ray_hits[i] = clear
+		if clear:
+			weight += weights[i]
+	return weight
+
+
+func _in_view_cone(to_player: Vector3) -> bool:
+	if to_player.length() < 0.05:
+		return true
+	var forward := global_transform.basis.z
+	forward.y = 0.0
+	if forward.length() < 0.05:
+		forward = Vector3.BACK
+	forward = forward.normalized()
+	var angle := rad_to_deg(forward.angle_to(to_player.normalized()))
+	var half := view_angle * 0.5
+	if _alert_left > 0.0:
+		half += WorldSenses.perception_float("alert_angle_bonus", 22.0) * 0.5
+	return angle <= half
+
+
+func _eye_height() -> float:
+	return WorldSenses.perception_float("eye_height", 1.35)
+
+
+func _setup_nav() -> void:
+	_nav = NavigationAgent3D.new()
+	_nav.name = "NavigationAgent3D"
+	_nav.path_desired_distance = 0.55
+	_nav.target_desired_distance = 0.7
+	_nav.radius = 0.45
+	add_child(_nav)
+
+
+func _move_toward(target: Vector3) -> void:
+	var dir := Vector3.ZERO
+	if _nav:
+		_nav.target_position = target
+		var next := _nav.get_next_path_position()
+		dir = next - global_position
+		dir.y = 0.0
+	if dir.length() < 0.05:
+		dir = target - global_position
+		dir.y = 0.0
+	if dir.length() < 0.05:
+		_stop()
+		return
+	dir = dir.normalized()
+	velocity.x = dir.x * speed
+	velocity.z = dir.z * speed
+	velocity.y = 0.0
+	rotation.y = atan2(dir.x, dir.z)
+	move_and_slide()
+
+
+func _face_point(point: Vector3) -> void:
+	var to := point - global_position
+	to.y = 0.0
+	if to.length() < 0.05:
+		return
+	rotation.y = atan2(to.x, to.z)
+
+
+func _stop() -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	velocity.y = 0.0
+	move_and_slide()
+
+
+func _start_windup() -> void:
+	_windup_left = windup_time
+	_tween_pose(Vector3(1.16, 0.78, 1.08), 0.34, _mesh_rest_position + Vector3(0.0, 0.0, 0.1), windup_time * 0.7)
+
+
+func _finish_windup(player: Node3D, distance: float) -> void:
+	_hit_cooldown = hit_cooldown
+	_tween_pose(Vector3(0.9, 1.05, 1.22), -0.22, _mesh_rest_position + Vector3(0.0, 0.0, -0.12), 0.08)
+	if distance <= hit_range + 0.25 and player.has_method("receive_hit"):
+		player.receive_hit(hit_damage, GameManager.enemy_title(enemy_kind))
+	var tween := create_tween()
+	tween.tween_interval(0.1)
+	tween.tween_callback(_restore_pose)
+
+
+func _process(_delta: float) -> void:
+	_face_health_display()
+	_update_perception_debug()
+
+
+func _setup_perception_debug() -> void:
+	if not OS.is_debug_build():
+		return
+	_debug_root = Node3D.new()
+	_debug_root.name = "PerceptionDebug"
+	_debug_root.top_level = true
+	add_child(_debug_root)
+	_state_label = Label3D.new()
+	_state_label.name = "StateLabel"
+	_state_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_state_label.font_size = 28
+	_state_label.modulate = Color(0.95, 0.92, 0.7)
+	_state_label.no_depth_test = true
+	_state_label.position = Vector3(0.0, _display_height() + 0.42, 0.0)
+	add_child(_state_label)
+	_last_marker = MeshInstance3D.new()
+	_last_marker.name = "LastKnownMarker"
+	var marker_mesh := SphereMesh.new()
+	marker_mesh.radius = 0.16
+	marker_mesh.height = 0.32
+	_last_marker.mesh = marker_mesh
+	_last_marker.material_override = DEBUG_SHAPES.make_material(Color(1.0, 0.82, 0.2, 0.85))
+	_last_marker.top_level = true
+	add_child(_last_marker)
+	_ghost = MeshInstance3D.new()
+	_ghost.name = "LastKnownGhost"
+	var ghost_mesh := CapsuleMesh.new()
+	ghost_mesh.radius = 0.4
+	ghost_mesh.height = 1.6
+	_ghost.mesh = ghost_mesh
+	var ghost_mat := ShaderMaterial.new()
+	ghost_mat.shader = PHASE_SHADER
+	ghost_mat.set_shader_parameter("tint", Color(0.85, 0.22, 0.2, 0.38))
+	ghost_mat.set_shader_parameter("rim_color", Color(1.0, 0.7, 0.55, 1.0))
+	ghost_mat.set_shader_parameter("fade", 0.85)
+	_ghost.material_override = ghost_mat
+	_ghost.top_level = true
+	add_child(_ghost)
+	for i in 3:
+		var ray := MeshInstance3D.new()
+		ray.name = "SightRay%d" % i
+		var box := BoxMesh.new()
+		box.size = Vector3(0.04, 0.04, 1.0)
+		ray.mesh = box
+		ray.material_override = DEBUG_SHAPES.make_material(Color(0.2, 0.95, 0.35, 0.8))
+		ray.top_level = true
+		add_child(ray)
+		_ray_debug.append(ray)
+	GameManager.debug_perception_changed.connect(_on_perception_debug_changed)
+	_on_perception_debug_changed(GameManager.debug_perception_visible)
+
+
+func _on_perception_debug_changed(enabled: bool) -> void:
+	if _state_label:
+		_state_label.visible = enabled
+	if _last_marker:
+		_last_marker.visible = enabled and _has_last_known
+	if _ghost:
+		_ghost.visible = enabled and _has_last_known
+	for ray in _ray_debug:
+		ray.visible = enabled
+	if _debug_root:
+		_debug_root.visible = enabled
+
+
+func _update_perception_debug() -> void:
+	if not OS.is_debug_build() or not GameManager.debug_perception_visible:
+		return
+	if _state_label:
+		_state_label.text = "%s  %.0f%%" % [_state_title(), _suspicion * 100.0]
+	if _last_marker:
+		_last_marker.visible = _has_last_known
+		if _has_last_known:
+			_last_marker.global_position = _last_known + Vector3(0.0, 0.2, 0.0)
+	if _ghost:
+		_ghost.visible = _has_last_known
+		if _has_last_known:
+			_ghost.global_position = _last_known + Vector3(0.0, 0.8, 0.0)
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if player:
+		_sample_cover(player)
+		var eye := global_position + Vector3(0.0, _eye_height(), 0.0)
+		var heights := [
+			WorldSenses.perception_float("sight_head", 1.48),
+			WorldSenses.perception_float("sight_chest", 0.95),
+			WorldSenses.perception_float("sight_legs", 0.32),
+		]
+		for i in _ray_debug.size():
+			_place_ray(_ray_debug[i], eye, player.global_position + Vector3(0.0, heights[i], 0.0), _ray_hits[i])
+	_draw_cone()
+	_draw_search_route()
+
+
+func _state_title() -> String:
+	match _state:
+		"calm":
+			return "спокоен"
+		"suspect":
+			return "подозревает"
+		"chase":
+			return "преследует"
+		"last_known":
+			return "к точке"
+		"search":
+			return "ищет"
+		"alert":
+			return "настороже"
+		_:
+			return _state
+
+
+func _place_ray(ray: MeshInstance3D, from: Vector3, to: Vector3, clear: bool) -> void:
+	var delta := to - from
+	var length := delta.length()
+	if length < 0.05:
+		ray.visible = false
+		return
+	ray.visible = true
+	ray.global_position = from + delta * 0.5
+	ray.look_at(to, Vector3.UP)
+	ray.scale = Vector3(1.0, 1.0, length)
+	var mat := ray.material_override as StandardMaterial3D
+	if mat:
+		mat.albedo_color = Color(0.2, 0.95, 0.35, 0.85) if clear else Color(0.95, 0.2, 0.18, 0.85)
+
+
+func _draw_cone() -> void:
+	if _debug_root == null:
+		return
+	for child in _debug_root.get_children():
+		child.queue_free()
+	var range := detect_range
+	var half := deg_to_rad(view_angle * 0.5)
+	if _alert_left > 0.0:
+		half += deg_to_rad(WorldSenses.perception_float("alert_angle_bonus", 22.0) * 0.5)
+	var origin := global_position + Vector3(0.0, 0.08, 0.0)
+	var forward := global_transform.basis.z
+	forward.y = 0.0
+	if forward.length() < 0.05:
+		forward = Vector3.BACK
+	forward = forward.normalized()
+	var left := forward.rotated(Vector3.UP, half)
+	var right := forward.rotated(Vector3.UP, -half)
+	_add_debug_line(origin, origin + left * range, Color(0.25, 0.9, 0.4, 0.7))
+	_add_debug_line(origin, origin + right * range, Color(0.25, 0.9, 0.4, 0.7))
+	_add_debug_line(origin + left * range, origin + right * range, Color(0.25, 0.9, 0.4, 0.45))
+	var rear := WorldSenses.perception_float("rear_radius", 2.4)
+	_add_debug_line(origin + Vector3(rear, 0.0, 0.0), origin + Vector3(-rear, 0.0, 0.0), Color(0.4, 0.7, 1.0, 0.45))
+
+
+func _draw_search_route() -> void:
+	if _search_points.is_empty() or not _has_last_known:
+		return
+	var prev := _last_known + Vector3(0.0, 0.12, 0.0)
+	for point in _search_points:
+		var next := point + Vector3(0.0, 0.12, 0.0)
+		_add_debug_line(prev, next, Color(1.0, 0.75, 0.2, 0.7))
+		prev = next
+
+
+func _add_debug_line(from: Vector3, to: Vector3, color: Color) -> void:
+	if _debug_root == null:
+		return
+	var ray := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.035, 0.035, 1.0)
+	ray.mesh = box
+	ray.material_override = DEBUG_SHAPES.make_material(color)
+	_debug_root.add_child(ray)
+	var delta := to - from
+	var length := maxf(delta.length(), 0.05)
+	ray.global_position = from + delta * 0.5
+	if delta.length() > 0.05:
+		ray.look_at(to, Vector3.UP)
+	ray.scale = Vector3(1.0, 1.0, length)
 
 
 func _apply_class_hit_effects() -> void:

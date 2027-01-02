@@ -1,5 +1,16 @@
 {
   "health": 50,
   "damage": 10,
-  "speed": 5.5
+  "speed": 5.5,
+  "sneak_mult": 0.42,
+  "run_mult": 1.45,
+  "noise_sneak": 1.4,
+  "noise_walk": 3.6,
+  "noise_run": 9.5,
+  "noise_roll": 7.2,
+  "noise_combat": 11.0,
+  "night_vision": 0.7,
+  "torch_energy": 2.6,
+  "torch_range": 9.0,
+  "shift_tap_time": 0.18
 }

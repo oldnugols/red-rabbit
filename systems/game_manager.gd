@@ -14,6 +14,8 @@ signal skill_changed(skill_name: String, cooldown_left: float)
 signal roll_changed(cooldown_left: float, cooldown_max: float)
 signal notice_changed(text: String)
 signal debug_dirs_changed(enabled: bool)
+signal debug_perception_changed(enabled: bool)
+signal debug_torch_changed(enabled: bool)
 signal mouse_sensitivity_changed(value: float)
 signal lock_assist_changed(enabled: bool)
 signal return_stone_changed(has_stone: bool)
@@ -22,6 +24,7 @@ signal return_stone_interrupted
 
 const VILLAGE_SCENE := "res://scenes/village.tscn"
 const DUNGEON_SCENE := "res://scenes/dungeon.tscn"
+const PERCEPTION_SCENE := "res://scenes/perception_range.tscn"
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const GAME_OVER_SCENE := "res://scenes/ui/game_over.tscn"
 
@@ -79,6 +82,21 @@ var skill_cooldown_left: float = 0.0
 var roll_cooldown_left: float = 0.0
 var notice_text: String = ""
 var debug_dirs_visible: bool = OS.is_debug_build()
+var debug_perception_visible: bool = false
+var debug_torch: bool = false
+var player_gait: String = "idle"
+var player_noise_radius: float = 0.0
+var sneak_mult: float = 0.42
+var run_mult: float = 1.45
+var noise_sneak: float = 1.4
+var noise_walk: float = 3.6
+var noise_run: float = 9.5
+var noise_roll: float = 7.2
+var noise_combat: float = 11.0
+var night_vision: float = 0.7
+var torch_energy: float = 2.6
+var torch_range: float = 9.0
+var shift_tap_time: float = 0.18
 var mouse_sensitivity: float = MOUSE_SENSITIVITY_DEFAULT
 var lock_assist_enabled: bool = true
 var hitstop_active: bool = false
@@ -132,6 +150,17 @@ func load_balance() -> void:
 	default_health = int(player.get("health", 50))
 	default_damage = int(player.get("damage", 10))
 	default_speed = float(player.get("speed", 5.5))
+	sneak_mult = float(player.get("sneak_mult", 0.42))
+	run_mult = float(player.get("run_mult", 1.45))
+	noise_sneak = float(player.get("noise_sneak", 1.4))
+	noise_walk = float(player.get("noise_walk", 3.6))
+	noise_run = float(player.get("noise_run", 9.5))
+	noise_roll = float(player.get("noise_roll", 7.2))
+	noise_combat = float(player.get("noise_combat", 11.0))
+	night_vision = float(player.get("night_vision", 0.7))
+	torch_energy = float(player.get("torch_energy", 2.6))
+	torch_range = float(player.get("torch_range", 9.0))
+	shift_tap_time = float(player.get("shift_tap_time", 0.18))
 	_classes = data.get("classes", {})
 	_enemies = data.get("enemies", {})
 	_equipment = data.get("equipment", {})
@@ -290,6 +319,12 @@ func go_to_dungeon() -> void:
 	progress_loaded = true
 	grant_return_stone()
 	_change_scene(DUNGEON_SCENE)
+
+
+func go_to_perception_range() -> void:
+	progress_loaded = true
+	take_return_stone()
+	_change_scene(PERCEPTION_SCENE)
 
 
 func go_to_menu() -> void:
@@ -942,12 +977,13 @@ func _ensure_input_map() -> void:
 	_add_key("move_back", KEY_S)
 	_add_key("move_left", KEY_A)
 	_add_key("move_right", KEY_D)
-	_bind_key_only("interact", KEY_F)
+	_bind_key_only("interact", KEY_E)
 	_bind_mouse_only("attack", MOUSE_BUTTON_LEFT)
 	_add_key("skill", KEY_SPACE)
 	_bind_key_only("roll", KEY_SHIFT)
-	_bind_key_only("camera_left", KEY_Q)
-	_bind_key_only("camera_right", KEY_E)
+	_bind_key_only("sneak", KEY_CTRL)
+	_reset_action("camera_left")
+	_reset_action("camera_right")
 	_add_mouse("camera_drag", MOUSE_BUTTON_RIGHT)
 	_add_mouse("zoom_in", MOUSE_BUTTON_WHEEL_UP)
 	_add_mouse("zoom_out", MOUSE_BUTTON_WHEEL_DOWN)
@@ -957,6 +993,31 @@ func _ensure_input_map() -> void:
 	_add_key("debug_dirs", KEY_F3)
 	_bind_key_only("lock_on", KEY_TAB)
 	_bind_key_only("return_stone", KEY_H)
+
+
+func player_float(key: String, fallback: float) -> float:
+	return BalanceData.player_float(key, fallback)
+
+
+func set_player_gait(gait: String, noise_radius: float) -> void:
+	player_gait = gait
+	player_noise_radius = maxf(noise_radius, 0.0)
+
+
+func emit_noise(at: Vector3, radius: float) -> void:
+	if radius <= 0.0:
+		return
+	get_tree().call_group("enemies", "hear_noise", at, radius)
+
+
+func toggle_debug_perception() -> void:
+	debug_perception_visible = not debug_perception_visible
+	debug_perception_changed.emit(debug_perception_visible)
+
+
+func toggle_debug_torch() -> void:
+	debug_torch = not debug_torch
+	debug_torch_changed.emit(debug_torch)
 
 
 func _bind_key_only(action: String, keycode: Key) -> void:

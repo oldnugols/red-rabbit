@@ -13,6 +13,7 @@ func _run() -> void:
 	failed = not await _check_scene("res://scenes/main_menu.tscn", "MAIN_MENU_READY") or failed
 	failed = not await _check_scene("res://scenes/village.tscn", "VILLAGE_READY") or failed
 	failed = not await _check_scene("res://scenes/dungeon.tscn", "DUNGEON_READY") or failed
+	failed = not await _check_scene("res://scenes/perception_range.tscn", "PERCEPTION_READY") or failed
 	failed = not await _check_scene("res://scenes/ui/game_over.tscn", "GAME_OVER_READY") or failed
 	failed = not await _check_scene("res://scenes/ui/settings_menu.tscn", "") or failed
 	failed = not _check_game_manager() or failed
@@ -36,6 +37,7 @@ func _run() -> void:
 	failed = not await _check_review_fixes() or failed
 	failed = not await _check_return_stone() or failed
 	failed = not await _check_classes_v1() or failed
+	failed = not await _check_perception() or failed
 	_restore_settings(settings_path, had_settings, settings_backup)
 	_restore_save_files(save_backup)
 	quit(1 if failed else 0)
@@ -72,9 +74,9 @@ func _check_scene(path: String, marker: String) -> bool:
 		var guide := scene.get_node_or_null("NpcDungeon")
 		ok = ok and guide != null and str(guide.prompt_text()).contains("старейшины")
 		var elder := scene.get_node_or_null("NpcElder")
-		ok = ok and elder != null and str(elder.prompt_text()).begins_with("F —")
+		ok = ok and elder != null and str(elder.prompt_text()).begins_with("E —")
 		var builder := scene.get_node_or_null("NpcBuilder")
-		ok = ok and builder != null and str(builder.prompt_text()).begins_with("F —")
+		ok = ok and builder != null and str(builder.prompt_text()).begins_with("E —")
 		var camera := scene.get_node_or_null("CameraRig")
 		ok = ok and camera != null and camera.is_in_group("camera_rig")
 		ok = ok and camera.physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -113,7 +115,7 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and notice != null and notice.anchor_top >= 0.99
 		ok = ok and scene.get_node_or_null("ClearChoice") == null
 		var chest := scene.get_node_or_null("LootChest")
-		ok = ok and chest != null and str(chest.prompt_text()).begins_with("F —")
+		ok = ok and chest != null and str(chest.prompt_text()).begins_with("E —")
 		var chest_label := scene.get_node_or_null("LootChest/Label3D") as Label3D
 		ok = ok and chest_label != null and chest_label.font_size <= 24
 		var dungeon_camera := scene.get_node_or_null("CameraRig")
@@ -232,21 +234,22 @@ func _check_input_map() -> bool:
 		printerr("FAIL GameManager autoload for input")
 		return false
 	gm._ensure_input_map()
-	var ok := _action_has_key("camera_left", KEY_Q)
-	ok = ok and _action_has_key("camera_right", KEY_E)
+	var ok := not _action_has_key("camera_left", KEY_Q)
+	ok = ok and not _action_has_key("camera_right", KEY_E)
 	ok = ok and not _action_has_key("camera_right", KEY_R)
-	ok = ok and _action_has_key("interact", KEY_F)
-	ok = ok and not _action_has_key("interact", KEY_E)
+	ok = ok and _action_has_key("interact", KEY_E)
+	ok = ok and not _action_has_key("interact", KEY_F)
 	ok = ok and _action_has_mouse("attack", MOUSE_BUTTON_LEFT)
 	ok = ok and not _action_has_key("attack", KEY_F)
 	ok = ok and _action_has_key("lock_on", KEY_TAB)
 	ok = ok and not _action_has_mouse("lock_on", MOUSE_BUTTON_MIDDLE)
 	ok = ok and _action_has_key("roll", KEY_SHIFT)
+	ok = ok and _action_has_key("sneak", KEY_CTRL)
 	ok = ok and _action_has_key("return_stone", KEY_H)
 	if not ok:
-		printerr("FAIL input map remap Q/E camera, F interact, LMB attack")
+		printerr("FAIL input map mouse camera, E interact, LMB attack")
 		return false
-	print("PASS input map Q/E camera, F interact, LMB attack")
+	print("PASS input map mouse camera, E interact, LMB attack")
 	return true
 
 
@@ -314,12 +317,10 @@ func _check_orbit_camera(path: String) -> bool:
 		printerr("FAIL movement ray is not at foot height ", path, " y=", input_arrow.position.y if input_arrow else -1.0)
 		ok = false
 	var yaw_before_manual: float = camera.get_yaw()
-	Input.action_press("camera_left")
-	for _i in 8:
-		await process_frame
-	Input.action_release("camera_left")
+	if camera.has_method("apply_mouse_look"):
+		camera.apply_mouse_look(Vector2(80.0, 0.0))
 	if absf(wrapf(camera.get_yaw() - yaw_before_manual, -PI, PI)) < deg_to_rad(2.0):
-		printerr("FAIL Q did not rotate camera ", path)
+		printerr("FAIL mouse did not rotate camera ", path)
 		ok = false
 	if ok:
 		print("PASS orbit camera ", path)
@@ -1039,6 +1040,8 @@ func _check_roll_and_hitstop() -> bool:
 		return false
 	var health_before: float = gm.player_health
 	await _tap_action("roll")
+	for _i in 4:
+		await physics_frame
 	player.receive_hit(1)
 	var ok: bool = is_equal_approx(gm.player_health, health_before)
 	if not ok:
@@ -1531,10 +1534,25 @@ func _check_return_stone() -> bool:
 	if exit_door == null or not exit_door.has_method("is_open") or bool(exit_door.is_open()):
 		printerr("FAIL closed mimic still counted as a cleared room")
 	await _reveal_and_kill_mimic(scene)
+	await process_frame
+	await physics_frame
+	var clear_player := scene.get_node_or_null("Player") as Node3D
+	if clear_player:
+		clear_player.global_position = Vector3(0.0, 0.1, 0.0)
+	await process_frame
+	await physics_frame
 	exit_door = scene.get_node_or_null("ExitDoor")
 	var choice := scene.get_node_or_null("ClearChoice")
 	ok = ok and choice == null and not gm.ui_busy
 	ok = ok and exit_door != null and exit_door.has_method("is_open") and bool(exit_door.is_open())
+	var notice_label := scene.get_node_or_null("Hud/NoticeLabel") as Label
+	var prompt_label := scene.get_node_or_null("Hud/PromptLabel") as Label
+	ok = ok and notice_label != null and notice_label.text == "Дверь выхода открыта"
+	ok = ok and prompt_label != null and prompt_label.text != "Дверь выхода открыта"
+	if notice_label == null or notice_label.text != "Дверь выхода открыта":
+		printerr("FAIL clear notice missing, text=", notice_label.text if notice_label else "")
+	if prompt_label != null and prompt_label.text == "Дверь выхода открыта":
+		printerr("FAIL door-open notice duplicated on the prompt label")
 	if choice != null or gm.ui_busy:
 		printerr("FAIL clear opened a choice window before the door")
 	if exit_door == null or not exit_door.has_method("is_open") or not bool(exit_door.is_open()):
@@ -1718,6 +1736,8 @@ func _check_classes_v1() -> bool:
 	await physics_frame
 	var roll_start := village_player.global_position
 	await _tap_action("roll")
+	for _roll_wait in 4:
+		await physics_frame
 	var roll_until := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - roll_until < 320:
 		await physics_frame
@@ -1885,9 +1905,9 @@ func _check_classes_v1() -> bool:
 	ok = ok and enemy.has_method("can_see_player") and not bool(enemy.can_see_player(player))
 	if not enemy.has_method("can_see_player") or bool(enemy.can_see_player(player)):
 		printerr("FAIL can_see_player was true during concealment")
-	ok = ok and enemy.velocity.length() < 0.2
-	if enemy.velocity.length() >= 0.2:
-		printerr("FAIL concealment did not stop the chase, speed=", enemy.velocity.length())
+	ok = ok and str(enemy.perception_state()) != "chase"
+	if str(enemy.perception_state()) == "chase":
+		printerr("FAIL concealment did not break the chase, state=", enemy.perception_state())
 	player.set("_skill_left", 0.0)
 	await _tap_action("attack")
 	await physics_frame
@@ -1974,3 +1994,82 @@ func _tap_action(action: String) -> void:
 	release.pressed = false
 	Input.parse_input_event(release)
 	await process_frame
+
+
+func _check_perception() -> bool:
+	var packed := load("res://scenes/perception_range.tscn") as PackedScene
+	if packed == null:
+		printerr("FAIL load perception range")
+		return false
+	paused = false
+	var gm := root.get_node_or_null("GameManager")
+	if gm:
+		gm.ui_busy = false
+		gm.is_dead = false
+		gm.god_mode = true
+		gm.end_conceal()
+		gm.debug_torch = false
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+	await physics_frame
+	var player := scene.get_node_or_null("Player") as Node3D
+	var patrol := scene.get_node_or_null("PatrolEnemy")
+	var post := scene.get_node_or_null("PostEnemy")
+	var ok := player != null and patrol != null and post != null
+	ok = ok and scene.get_node_or_null("HighWall") != null
+	ok = ok and scene.get_node_or_null("WaistCrateA") != null
+	ok = ok and scene.get_node_or_null("ColumnA") != null
+	ok = ok and scene.get_node_or_null("CorridorWest") != null
+	ok = ok and scene.get_node_or_null("DarkZone") != null
+	ok = ok and scene.get_node_or_null("LitLamp") != null
+	ok = ok and scene.get_node_or_null("CheatMenu/Panel/Scroll/VBox/PerceptionButton") != null
+	ok = ok and scene.get_node_or_null("CheatMenu/Panel/Scroll/VBox/TorchButton") != null
+	ok = ok and gm != null and str(gm.enemy_stats("chaser").get("sense", "")) == "vision"
+	ok = ok and float(gm.enemy_stats("perception").get("cover_head", 0.0)) == 0.5
+	ok = ok and float(gm.enemy_stats("perception").get("cover_chest", 0.0)) == 0.3
+	ok = ok and float(gm.enemy_stats("perception").get("cover_legs", 0.0)) == 0.2
+	if player == null or patrol == null or gm == null:
+		printerr("FAIL perception range nodes")
+		scene.queue_free()
+		await process_frame
+		return false
+	patrol.set_physics_process(false)
+	post.set_physics_process(false)
+	player.global_position = Vector3(3.2, 0.1, 11.0)
+	patrol.global_position = Vector3(3.2, 0.1, 0.6)
+	patrol.rotation.y = 0.0
+	await physics_frame
+	var blocked: bool = not bool(patrol.can_see_player(player))
+	gm.debug_torch = true
+	player.global_position = Vector3(3.2, 0.1, 4.8)
+	patrol.global_position = Vector3(3.2, 0.1, 0.6)
+	patrol.rotation.y = 0.0
+	await physics_frame
+	var close_seen: bool = bool(patrol.can_see_player(player))
+	ok = ok and blocked and close_seen
+	if not blocked:
+		printerr("FAIL waist cover did not shorten sight")
+	if not close_seen:
+		printerr("FAIL close target behind waist cover was not seen")
+	gm.cheat_set_class("archer")
+	await process_frame
+	var hitbox := player.get_node_or_null("Hitbox/CollisionShape3D") as CollisionShape3D
+	gm.cheat_set_class("warrior")
+	await process_frame
+	var warrior_shape := hitbox.shape as BoxShape3D if hitbox else null
+	ok = ok and warrior_shape != null and warrior_shape.size.z > 1.15
+	if warrior_shape == null or warrior_shape.size.z <= 1.15:
+		printerr("FAIL weapon range stayed at archer size after class swap, size=", warrior_shape.size if warrior_shape else Vector3.ZERO)
+	if ok:
+		print("PASS perception range")
+	else:
+		printerr("FAIL perception range")
+	scene.queue_free()
+	await process_frame
+	paused = false
+	if gm:
+		gm.god_mode = false
+		gm.debug_torch = false
+	return ok

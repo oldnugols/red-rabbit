@@ -31,3 +31,10 @@ static func _read_dict(path: String) -> Dictionary:
 		return parsed
 	push_error("Balance file is not an object: %s" % path)
 	return {}
+
+
+static func player_float(key: String, fallback: float) -> float:
+	var player := _read_dict(PLAYER_PATH)
+	if player.has(key):
+		return float(player[key])
+	return fallback

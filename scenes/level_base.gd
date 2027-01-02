@@ -58,6 +58,7 @@ func _add_sun() -> void:
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
 	sun.shadow_enabled = true
+	sun.add_to_group("perception_light")
 	add_child(sun)
 
 
@@ -99,3 +100,18 @@ func _add_box(node_name: String, pos: Vector3, size: Vector3, color: Color, coll
 		body.add_child(shape)
 		add_child(body)
 	return mesh_instance
+
+
+func bake_navigation() -> void:
+	var region := get_node_or_null("NavigationRegion3D") as NavigationRegion3D
+	if region == null:
+		region = NavigationRegion3D.new()
+		region.name = "NavigationRegion3D"
+		add_child(region)
+	var nav_mesh := NavigationMesh.new()
+	nav_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nav_mesh.geometry_collision_mask = 1
+	nav_mesh.agent_radius = 0.45
+	nav_mesh.agent_height = 1.6
+	region.navigation_mesh = nav_mesh
+	region.bake_navigation_mesh()

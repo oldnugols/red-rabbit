@@ -71,6 +71,9 @@ var _phase_ghost_left: float = 0.0
 var _phase_active: bool = false
 var _phase_audio: AudioStreamPlayer
 var _phase_shell: MeshInstance3D
+var _shift_held_for: float = 0.0
+var _shift_was_held: bool = false
+var _torch: OmniLight3D
 
 
 func _ready() -> void:
@@ -95,6 +98,9 @@ func _ready() -> void:
 	GameManager.lock_assist_changed.connect(_on_lock_assist_changed)
 	GameManager.return_stone_interrupted.connect(_on_return_stone_interrupted)
 	GameManager.conceal_changed.connect(_on_conceal_changed)
+	GameManager.debug_torch_changed.connect(_on_debug_torch_changed)
+	_setup_torch()
+	_on_debug_torch_changed(GameManager.debug_torch)
 
 
 func _physics_process(delta: float) -> void:
@@ -125,13 +131,13 @@ func _physics_process(delta: float) -> void:
 		_toggle_hard_lock()
 	if Input.is_action_just_pressed("attack"):
 		_try_attack()
-	if Input.is_action_just_pressed("roll"):
-		_try_roll(direction)
+	_update_shift(delta, direction)
 	if Input.is_action_just_pressed("interact"):
 		_try_interact()
 	if Input.is_action_just_pressed("skill"):
 		_try_skill()
 	_update_return_stone(delta)
+	_emit_move_noise(direction)
 
 
 func _camera_relative_direction(input_dir: Vector2) -> Vector3:
@@ -169,7 +175,7 @@ func _apply_move(delta: float, direction: Vector3) -> void:
 		if _dash_left <= 0.0:
 			_end_phase_dash()
 	else:
-		var speed := GameManager.player_speed
+		var speed := _gait_speed()
 		if _attack_phase == AttackPhase.WINDUP or _attack_phase == AttackPhase.RECOVERY:
 			speed *= ATTACK_MOVE_SCALE
 		velocity.x = direction.x * speed
@@ -192,6 +198,7 @@ func _try_attack() -> void:
 			_attack_queued = true
 		return
 	GameManager.end_conceal()
+	GameManager.emit_noise(global_position, GameManager.noise_combat)
 	_begin_attack(GameManager.player_damage, false)
 
 
@@ -503,10 +510,72 @@ func _try_skill() -> void:
 	GameManager.set_skill_cooldown(_skill_left)
 
 
+func _update_shift(delta: float, direction: Vector3) -> void:
+	var held := Input.is_action_pressed("roll")
+	if held:
+		_shift_held_for += delta
+		_shift_was_held = true
+		return
+	if _shift_was_held and _shift_held_for <= GameManager.shift_tap_time:
+		_try_roll(direction)
+	_shift_held_for = 0.0
+	_shift_was_held = false
+
+
+func _gait_speed() -> float:
+	var walk := GameManager.player_speed
+	if Input.is_action_pressed("sneak"):
+		return walk * GameManager.sneak_mult
+	if Input.is_action_pressed("roll") and _shift_held_for > GameManager.shift_tap_time:
+		return walk * GameManager.run_mult
+	return walk
+
+
+func _emit_move_noise(direction: Vector3) -> void:
+	if _roll_left > 0.0:
+		GameManager.set_player_gait("roll", GameManager.noise_roll)
+		GameManager.emit_noise(global_position, GameManager.noise_roll)
+		return
+	if direction.length() < 0.1:
+		GameManager.set_player_gait("idle", 0.0)
+		return
+	if Input.is_action_pressed("sneak"):
+		GameManager.set_player_gait("sneak", GameManager.noise_sneak)
+		GameManager.emit_noise(global_position, GameManager.noise_sneak)
+		return
+	if Input.is_action_pressed("roll") and _shift_held_for > GameManager.shift_tap_time:
+		GameManager.set_player_gait("run", GameManager.noise_run)
+		GameManager.emit_noise(global_position, GameManager.noise_run)
+		return
+	GameManager.set_player_gait("walk", GameManager.noise_walk)
+	GameManager.emit_noise(global_position, GameManager.noise_walk)
+
+
+func _setup_torch() -> void:
+	_torch = OmniLight3D.new()
+	_torch.name = "DebugTorch"
+	_torch.light_color = Color(1.0, 0.78, 0.42)
+	_torch.light_energy = GameManager.torch_energy
+	_torch.omni_range = GameManager.torch_range
+	_torch.shadow_enabled = true
+	_torch.position = Vector3(0.28, 1.35, 0.1)
+	_torch.add_to_group("perception_light")
+	_torch.visible = false
+	add_child(_torch)
+
+
+func _on_debug_torch_changed(enabled: bool) -> void:
+	if _torch:
+		_torch.visible = enabled
+		_torch.light_energy = GameManager.torch_energy
+		_torch.omni_range = GameManager.torch_range
+
+
 func _try_roll(direction: Vector3) -> void:
 	if _roll_left > 0.0 or _roll_cooldown_left > 0.0:
 		return
 	_cancel_attack()
+	GameManager.emit_noise(global_position, GameManager.noise_roll)
 	_roll_dir = direction
 	if _roll_dir.length() < 0.1:
 		_roll_dir = -global_transform.basis.z
@@ -818,8 +887,6 @@ func _update_prompt() -> void:
 	var nearest := _nearest_interactable()
 	if nearest and nearest.has_method("prompt_text"):
 		GameManager.set_prompt(str(nearest.prompt_text()))
-	elif GameManager.notice_text != "":
-		GameManager.set_prompt(GameManager.notice_text)
 	else:
 		GameManager.set_prompt("")
 
@@ -886,9 +953,9 @@ func _bolt_life() -> float:
 
 
 func _apply_weapon_range() -> void:
-	if GameManager.attack_kind() == "crossbow":
-		return
-	var reach := maxf(GameManager.weapon_range, 0.8)
+	var reach := 1.6
+	if GameManager.attack_kind() != "crossbow":
+		reach = maxf(GameManager.weapon_range, 0.8)
 	var scale := reach / 1.6
 	_hitbox.position.z = -0.9 * scale
 	var shape := _hitbox_shape.shape as BoxShape3D

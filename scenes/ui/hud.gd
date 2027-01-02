@@ -41,7 +41,7 @@ func _ready() -> void:
 	_on_god(GameManager.god_mode)
 	_on_notice(GameManager.notice_text)
 	_on_conceal(GameManager.concealed)
-	_controls.text = "WASD — ход   мышь — камера   Tab — захват   колесо — цель   F — действие   ЛКМ — удар   Shift — перекат   H — камень возврата"
+	_controls.text = "WASD — ход   Ctrl — красться   Shift — бег / короткий перекат   мышь — камера   Tab — захват   E — действие   ЛКМ — удар   H — камень возврата"
 	_style_bar(_health_bar, Color(0.82, 0.22, 0.2))
 	_style_bar(_skill_bar, Color(0.9, 0.72, 0.28))
 	_style_bar(_roll_bar, Color(0.35, 0.7, 0.95))

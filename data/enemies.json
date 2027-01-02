@@ -1,4 +1,32 @@
 {
+  "perception": {
+    "view_angle": 72.0,
+    "rear_radius": 2.4,
+    "suspicion_rise": 1.8,
+    "suspicion_decay": 0.65,
+    "suspicion_close_mult": 2.4,
+    "alert_time": 8.0,
+    "alert_angle_bonus": 22.0,
+    "alert_suspicion_mult": 1.55,
+    "alert_range_mult": 1.12,
+    "search_time": 6.5,
+    "search_points": 4,
+    "search_radius": 4.2,
+    "search_pause": 0.7,
+    "hear_wall_mult": 0.52,
+    "light_dark_range_mult": 0.42,
+    "light_lit_range_mult": 1.0,
+    "light_torch_range_mult": 1.28,
+    "sight_head": 1.48,
+    "sight_chest": 0.95,
+    "sight_legs": 0.32,
+    "cover_head": 0.5,
+    "cover_chest": 0.3,
+    "cover_legs": 0.2,
+    "eye_height": 1.35,
+    "echo_still_mult": 0.28,
+    "spirit_range": 4.5
+  },
   "chaser": {
     "title": "Преследователь",
     "health": 30,
@@ -11,7 +39,9 @@
     "hit_range": 1.3,
     "hit_cooldown": 0.9,
     "windup": 0.28,
-    "knockback": 1.0
+    "knockback": 1.0,
+    "sense": "vision",
+    "view_angle": 72.0
   },
   "brute": {
     "title": "Громила",
@@ -25,7 +55,9 @@
     "hit_range": 1.6,
     "hit_cooldown": 1.2,
     "windup": 0.46,
-    "knockback": 0.35
+    "knockback": 0.35,
+    "sense": "vision",
+    "view_angle": 64.0
   },
   "mimic": {
     "title": "Мимик",
@@ -39,6 +71,8 @@
     "hit_range": 1.4,
     "hit_cooldown": 0.8,
     "windup": 0.32,
-    "knockback": 0.75
+    "knockback": 0.75,
+    "sense": "vision",
+    "view_angle": 80.0
   }
 }

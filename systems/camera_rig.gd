@@ -53,9 +53,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _hard_lock_target() != null:
 			return
 		var motion := event as InputEventMouseMotion
-		var sensitivity := mouse_sensitivity * GameManager.mouse_sensitivity
-		_yaw -= motion.screen_relative.x * sensitivity
-		_pitch = clampf(_pitch - motion.screen_relative.y * sensitivity, deg_to_rad(-55.0), deg_to_rad(28.0))
+		apply_mouse_look(motion.screen_relative)
+
+
+func apply_mouse_look(relative: Vector2) -> void:
+	var sensitivity := mouse_sensitivity * GameManager.mouse_sensitivity
+	_yaw -= relative.x * sensitivity
+	_pitch = clampf(_pitch - relative.y * sensitivity, deg_to_rad(-55.0), deg_to_rad(28.0))
 
 
 func add_trauma(amount: float) -> void:
@@ -76,10 +80,7 @@ func _process(delta: float) -> void:
 	var lock_target := _hard_lock_target()
 	if lock_target != null:
 		_aim_at_lock(lock_target, delta)
-	else:
-		var turn := Input.get_axis("camera_left", "camera_right")
-		if absf(turn) > 0.001:
-			_yaw += turn * 2.2 * GameManager.mouse_sensitivity * real_delta
+	_apply_night_vision(target)
 	var goal := target.get_global_transform_interpolated().origin + Vector3(0.0, focus_height, 0.0)
 	var weight := 1.0 - exp(-follow_rate * real_delta)
 	global_position = global_position.lerp(goal, weight)
@@ -173,6 +174,33 @@ func _apply_shake() -> void:
 
 func get_trauma() -> float:
 	return _trauma
+
+
+func _apply_night_vision(target: Node3D) -> void:
+	var world := get_world_3d()
+	var light := WorldSenses.illumination_at(world, target.global_position + Vector3(0.0, 0.9, 0.0))
+	var host := get_parent()
+	if host == null:
+		return
+	var world_env := host.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world_env == null or world_env.environment == null:
+		return
+	var env := world_env.environment
+	env.adjustment_enabled = true
+	var torch_lit := 1.0
+	if GameManager.debug_torch:
+		env.adjustment_brightness = torch_lit
+		env.adjustment_saturation = 1.0
+		return
+	if light >= 0.7:
+		env.adjustment_brightness = 1.0
+		env.adjustment_saturation = 1.0
+		return
+	# Night vision: about 70% of torch brightness, without lighting the queen for enemies.
+	var lift := lerpf(GameManager.night_vision, 1.0, clampf(light / 0.7, 0.0, 1.0))
+	env.adjustment_brightness = lift / maxf(light, 0.18)
+	env.adjustment_brightness = clampf(env.adjustment_brightness, 1.0, 2.4)
+	env.adjustment_saturation = lerpf(0.72, 1.0, light)
 
 
 func _apply_rig() -> void:

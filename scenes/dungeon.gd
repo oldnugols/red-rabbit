@@ -28,6 +28,7 @@ func _after_world_ready() -> void:
 	_spawn_chest(CHEST_SCENE, "LootChest", Vector3(-6.5, 0.0, 1.5))
 	_spawn_chest(MIMIC_SCENE, "MimicChest", Vector3(6.5, 0.0, 1.5))
 	GameManager.grant_return_stone()
+	call_deferred("bake_navigation")
 	print("DUNGEON_READY")
 
 

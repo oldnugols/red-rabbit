@@ -8,6 +8,7 @@ func _ready() -> void:
 	_panel.visible = false
 	%VillageButton.pressed.connect(_go_village)
 	%DungeonButton.pressed.connect(func() -> void: GameManager.go_to_dungeon())
+	%PerceptionButton.pressed.connect(func() -> void: GameManager.go_to_perception_range())
 	%KillButton.pressed.connect(_kill_all)
 	%UpgradeButton.pressed.connect(func() -> void: GameManager.cheat_build_village())
 	%GodButton.pressed.connect(_toggle_god)
@@ -21,7 +22,13 @@ func _ready() -> void:
 	%LockAssistButton.pressed.connect(func() -> void: GameManager.toggle_lock_assist())
 	%ResetClassButton.pressed.connect(func() -> void: GameManager.reset_class())
 	%CurseButton.pressed.connect(_toggle_curse)
+	%PerceptionDebugButton.pressed.connect(func() -> void: GameManager.toggle_debug_perception())
+	%TorchButton.pressed.connect(func() -> void: GameManager.toggle_debug_torch())
 	_refresh_curse_button()
+	_refresh_perception_debug_button()
+	_refresh_torch_button()
+	GameManager.debug_perception_changed.connect(_on_perception_debug_changed)
+	GameManager.debug_torch_changed.connect(_on_torch_changed)
 	GameManager.debug_dirs_changed.connect(_on_debug_dirs_changed)
 	GameManager.lock_assist_changed.connect(_on_lock_assist_changed)
 	_refresh_god_button()
@@ -85,6 +92,22 @@ func _toggle_curse() -> void:
 
 func _refresh_curse_button() -> void:
 	%CurseButton.text = "Проклятие Ведьмы (тест): вкл" if GameManager.witch_curse_test else "Проклятие Ведьмы (тест): выкл"
+
+
+func _on_perception_debug_changed(_enabled: bool) -> void:
+	_refresh_perception_debug_button()
+
+
+func _refresh_perception_debug_button() -> void:
+	%PerceptionDebugButton.text = "Отладка восприятия: вкл" if GameManager.debug_perception_visible else "Отладка восприятия: выкл"
+
+
+func _on_torch_changed(_enabled: bool) -> void:
+	_refresh_torch_button()
+
+
+func _refresh_torch_button() -> void:
+	%TorchButton.text = "Факел (тест): вкл" if GameManager.debug_torch else "Факел (тест): выкл"
 
 
 func _spawn_enemy() -> void:

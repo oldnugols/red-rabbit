@@ -14,7 +14,7 @@ anchor_right = 1.0
 offset_left = -300.0
 offset_top = 16.0
 offset_right = -16.0
-offset_bottom = 640.0
+offset_bottom = 760.0
 grow_horizontal = 0
 
 [node name="Scroll" type="ScrollContainer" parent="Panel"]
@@ -38,6 +38,11 @@ text = "Телепорт в деревню"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Телепорт в данж"
+
+[node name="PerceptionButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Полигон восприятия"
 
 [node name="KillButton" type="Button" parent="Panel/Scroll/VBox"]
 unique_name_in_owner = true
@@ -103,4 +108,14 @@ text = "Сбросить класс"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Проклятие Ведьмы (тест): выкл"
+
+[node name="PerceptionDebugButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Отладка восприятия: выкл"
+
+[node name="TorchButton" type="Button" parent="Panel/Scroll/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Факел (тест): выкл"
 

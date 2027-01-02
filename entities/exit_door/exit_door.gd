@@ -38,7 +38,7 @@ func close_door() -> void:
 func prompt_text() -> String:
 	if not _open:
 		return "Дверь выхода запечатана"
-	return "F — дверь выхода"
+	return "E — дверь выхода"
 
 
 func interact(_player: Node) -> void:

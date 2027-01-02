@@ -24,7 +24,7 @@ func _ready() -> void:
 func prompt_text() -> String:
 	if _opened:
 		return "Сундук пуст"
-	return "F — открыть сундук"
+	return "E — открыть сундук"
 
 
 func interact(_player: Node) -> void:
@@ -61,6 +61,8 @@ func _reveal_mimic() -> void:
 	var mimic := MIMIC_SCENE.instantiate() as Node3D
 	get_parent().add_child(mimic)
 	mimic.global_position = global_position
+	if mimic.has_method("start_ambush"):
+		mimic.start_ambush()
 	queue_free()
 
 
