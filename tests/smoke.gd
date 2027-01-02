@@ -104,11 +104,18 @@ func _check_scene(path: String, marker: String) -> bool:
 		ok = ok and scene.get_node_or_null("EnemyBrute") != null
 		ok = ok and scene.get_node_or_null("LootChest") != null and scene.get_node_or_null("MimicChest") != null
 		ok = ok and scene.get_node_or_null("ExitDoor") != null
-		var exit_door := scene.get_node_or_null("ExitDoor")
+		var exit_door := scene.get_node_or_null("ExitDoor") as Node3D
 		ok = ok and exit_door != null and str(exit_door.prompt_text()).contains("запечатана")
+		ok = ok and exit_door != null and absf(exit_door.position.z - 7.5) < 0.05
+		var door_label := scene.get_node_or_null("ExitDoor/Label3D") as Label3D
+		ok = ok and door_label != null and door_label.font_size <= 20
+		var notice := scene.get_node_or_null("Hud/NoticeLabel") as Label
+		ok = ok and notice != null and notice.anchor_top >= 0.99
 		ok = ok and scene.get_node_or_null("ClearChoice") == null
 		var chest := scene.get_node_or_null("LootChest")
 		ok = ok and chest != null and str(chest.prompt_text()).begins_with("F —")
+		var chest_label := scene.get_node_or_null("LootChest/Label3D") as Label3D
+		ok = ok and chest_label != null and chest_label.font_size <= 24
 		var dungeon_camera := scene.get_node_or_null("CameraRig")
 		ok = ok and dungeon_camera != null and dungeon_camera.is_in_group("camera_rig")
 		ok = ok and dungeon_camera.physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -804,7 +811,8 @@ func _check_balance_data() -> bool:
 	var buildings: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/buildings.json"))
 	var enemies: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/enemies.json"))
 	var rewards: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/rewards.json"))
-	var ok := player_data is Dictionary and buildings is Dictionary and enemies is Dictionary and rewards is Dictionary
+	var equipment: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/equipment.json"))
+	var ok := player_data is Dictionary and buildings is Dictionary and enemies is Dictionary and rewards is Dictionary and equipment is Dictionary
 	if ok:
 		ok = gm.default_health == int(player_data["health"])
 		ok = ok and gm.forge_cost == int(buildings["forge"]["cost"])
@@ -820,9 +828,12 @@ func _check_balance_data() -> bool:
 		ok = ok and int(gm.enemy_stats("mimic").get("health", 0)) == 50
 		ok = ok and int(gm.enemy_stats("mimic").get("damage", 0)) == 20
 		ok = ok and int(gm._classes["warrior"]["health"]) == 70
-		ok = ok and int(gm._classes["warrior"]["damage"]) == 20
+		ok = ok and int(equipment["weapons"]["sword"]["damage"]) == 20
 		ok = ok and int(gm._classes["shield"]["health"]) == 100
-		ok = ok and int(gm._classes["archer"]["damage"]) == 20
+		ok = ok and int(equipment["weapons"]["crossbow"]["damage"]) == 20
+		ok = ok and float(equipment["weapons"]["sword"]["speed"]) == 5.2
+		ok = ok and float(equipment["weapons"]["crossbow"]["range"]) == 19.2
+		ok = ok and not gm._classes["warrior"].has("damage") and not gm._classes["archer"].has("bolt_speed")
 		ok = ok and int(gm.enemy_stats("chaser").get("crystals", 0)) == 3
 		ok = ok and int(gm.enemy_stats("brute").get("crystals", 0)) == 6
 		ok = ok and int(gm.enemy_stats("mimic").get("crystals", 0)) == 8
@@ -1378,6 +1389,20 @@ func _check_review_fixes() -> bool:
 	return ok
 
 
+func _reveal_and_kill_mimic(scene: Node) -> void:
+	var mimic_chest := scene.get_node_or_null("MimicChest")
+	if mimic_chest != null and mimic_chest.has_method("receive_hit"):
+		mimic_chest.receive_hit(1)
+	await process_frame
+	await process_frame
+	for enemy in get_nodes_in_group("enemies"):
+		if enemy.has_method("kill_now"):
+			enemy.kill_now()
+	await process_frame
+	await process_frame
+	await process_frame
+
+
 func _dismiss_clear_choice() -> void:
 	var gm := root.get_node_or_null("GameManager")
 	for _i in 4:
@@ -1502,6 +1527,11 @@ func _check_return_stone() -> bool:
 	await process_frame
 	await process_frame
 	exit_door = scene.get_node_or_null("ExitDoor")
+	ok = ok and exit_door != null and exit_door.has_method("is_open") and not bool(exit_door.is_open())
+	if exit_door == null or not exit_door.has_method("is_open") or bool(exit_door.is_open()):
+		printerr("FAIL closed mimic still counted as a cleared room")
+	await _reveal_and_kill_mimic(scene)
+	exit_door = scene.get_node_or_null("ExitDoor")
 	var choice := scene.get_node_or_null("ClearChoice")
 	ok = ok and choice == null and not gm.ui_busy
 	ok = ok and exit_door != null and exit_door.has_method("is_open") and bool(exit_door.is_open())
@@ -1509,6 +1539,24 @@ func _check_return_stone() -> bool:
 		printerr("FAIL clear opened a choice window before the door")
 	if exit_door == null or not exit_door.has_method("is_open") or not bool(exit_door.is_open()):
 		printerr("FAIL clear did not open the exit door")
+	if scene.has_method("spawn_enemy"):
+		scene.spawn_enemy(Vector3(2.0, 0.1, 0.0))
+	await process_frame
+	await process_frame
+	exit_door = scene.get_node_or_null("ExitDoor")
+	ok = ok and exit_door != null and exit_door.has_method("is_open") and not bool(exit_door.is_open())
+	if exit_door == null or not exit_door.has_method("is_open") or bool(exit_door.is_open()):
+		printerr("FAIL spawned enemy left the exit door open")
+	for enemy in get_nodes_in_group("enemies"):
+		if enemy.has_method("kill_now"):
+			enemy.kill_now()
+	await process_frame
+	await process_frame
+	await process_frame
+	exit_door = scene.get_node_or_null("ExitDoor")
+	ok = ok and exit_door != null and exit_door.has_method("is_open") and bool(exit_door.is_open())
+	if exit_door == null or not exit_door.has_method("is_open") or not bool(exit_door.is_open()):
+		printerr("FAIL exit door did not reopen after the spawned enemy died")
 	if exit_door != null and exit_door.has_method("interact"):
 		exit_door.interact(scene.get_node_or_null("Player"))
 	await process_frame
@@ -1545,6 +1593,7 @@ func _check_return_stone() -> bool:
 			enemy.kill_now()
 	await process_frame
 	await process_frame
+	await _reveal_and_kill_mimic(scene)
 	exit_door = scene.get_node_or_null("ExitDoor")
 	if exit_door != null and exit_door.has_method("interact"):
 		exit_door.interact(scene.get_node_or_null("Player"))

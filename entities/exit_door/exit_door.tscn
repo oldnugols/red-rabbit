@@ -30,7 +30,8 @@ mesh = SubResource("BoxMesh_seal")
 surface_material_override/0 = SubResource("StandardMaterial3D_seal")
 
 [node name="Label3D" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.45, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.2, 0)
 text = "Выход запечатан"
-font_size = 42
+font_size = 18
+pixel_size = 0.004
 billboard = 1

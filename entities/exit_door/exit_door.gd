@@ -2,6 +2,8 @@ extends Node3D
 
 const CLEAR_CHOICE_SCENE := preload("res://scenes/ui/clear_choice.tscn")
 
+@export var label_range: float = 3.6
+
 @onready var _door: MeshInstance3D = $Door
 @onready var _seal: MeshInstance3D = $Seal
 @onready var _label: Label3D = $Label3D
@@ -12,6 +14,11 @@ var _open: bool = false
 func _ready() -> void:
 	add_to_group("interactable")
 	_apply_look()
+	_update_label_visibility()
+
+
+func _process(_delta: float) -> void:
+	_update_label_visibility()
 
 
 func is_open() -> bool:
@@ -20,6 +27,11 @@ func is_open() -> bool:
 
 func open_door() -> void:
 	_open = true
+	_apply_look()
+
+
+func close_door() -> void:
+	_open = false
 	_apply_look()
 
 
@@ -56,3 +68,14 @@ func _apply_look() -> void:
 		_door.rotation.y = 0.0
 		_seal.visible = true
 		_label.text = "Выход запечатан"
+
+
+func _update_label_visibility() -> void:
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if player == null:
+		_label.visible = false
+		return
+	var near_player := global_position.distance_to(player.global_position) <= label_range
+	var camera := get_viewport().get_camera_3d()
+	var far_from_camera := camera == null or camera.global_position.distance_to(global_position) >= 2.2
+	_label.visible = near_player and far_from_camera

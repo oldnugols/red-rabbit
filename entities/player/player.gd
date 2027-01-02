@@ -79,12 +79,16 @@ func _ready() -> void:
 	_mesh_rest_position = _mesh.position
 	_hitbox.monitoring = false
 	_hitbox_shape.disabled = true
+	var hit_shape := _hitbox_shape.shape as BoxShape3D
+	if hit_shape:
+		_hitbox_shape.shape = hit_shape.duplicate()
 	_hitbox.area_entered.connect(_on_hitbox_area_entered)
 	GameManager.health_changed.connect(_on_health_changed)
 	GameManager.class_changed.connect(_on_class_changed)
 	_camera_rig = get_tree().get_first_node_in_group("camera_rig")
 	_own_mesh_material()
 	_tint_by_class()
+	_apply_weapon_range()
 	_setup_debug_markers()
 	_setup_lock_marker()
 	_setup_conceal_label()
@@ -748,15 +752,15 @@ func _fire_bolt() -> void:
 		shot.setup(
 			forward,
 			GameManager.player_damage,
-			GameManager.class_float("bolt_speed", 16.0),
-			GameManager.class_float("bolt_life", 1.2),
-			GameManager.class_bool("pierce_defense", true)
+			GameManager.weapon_float("bolt_speed", 16.0),
+			_bolt_life(),
+			GameManager.weapon_bool("pierce_defense", true)
 		)
 	_push_point_blank()
 
 
 func _push_point_blank() -> void:
-	var reach := GameManager.class_float("point_blank_range", 1.8)
+	var reach := GameManager.weapon_float("point_blank_range", 1.8)
 	var nearest: Node3D = null
 	var best := reach
 	for node in get_tree().get_nodes_in_group("enemies"):
@@ -870,6 +874,26 @@ func _on_health_changed(_current: float, _maximum: float) -> void:
 
 func _on_class_changed(_class_id: String) -> void:
 	_tint_by_class()
+	_apply_weapon_range()
+
+
+func _bolt_life() -> float:
+	var speed := GameManager.weapon_float("bolt_speed", 16.0)
+	var reach := GameManager.weapon_range
+	if speed <= 0.05:
+		return 1.2
+	return reach / speed
+
+
+func _apply_weapon_range() -> void:
+	if GameManager.attack_kind() == "crossbow":
+		return
+	var reach := maxf(GameManager.weapon_range, 0.8)
+	var scale := reach / 1.6
+	_hitbox.position.z = -0.9 * scale
+	var shape := _hitbox_shape.shape as BoxShape3D
+	if shape:
+		shape.size = Vector3(1.1 * scale, 1.0, 1.1 * scale)
 
 
 func _on_conceal_changed(active: bool) -> void:

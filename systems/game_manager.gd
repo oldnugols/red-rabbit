@@ -56,6 +56,8 @@ var player_max_health: float = 50.0
 var player_health: float = 50.0
 var player_damage: int = 10
 var player_speed: float = 5.5
+var weapon_id: String = "unarmed"
+var weapon_range: float = 1.6
 var armor_damage_taken: float = 1.0
 var equipment_weight: float = 0.0
 var armor_id: String = "none"
@@ -194,6 +196,27 @@ func class_bool(key: String, fallback: bool) -> bool:
 
 func attack_kind() -> String:
 	return str(class_data().get("attack", "melee"))
+
+
+func weapon_data() -> Dictionary:
+	var weapons: Variant = _equipment.get("weapons", {})
+	if weapons is Dictionary and weapons.has(weapon_id) and weapons[weapon_id] is Dictionary:
+		return weapons[weapon_id]
+	return {}
+
+
+func weapon_float(key: String, fallback: float) -> float:
+	var data := weapon_data()
+	if data.has(key):
+		return float(data[key])
+	return fallback
+
+
+func weapon_bool(key: String, fallback: bool) -> bool:
+	var data := weapon_data()
+	if data.has(key):
+		return bool(data[key])
+	return fallback
 
 
 func skill_damage() -> int:
@@ -870,10 +893,12 @@ func _apply_class_stats() -> void:
 	if class_id != "" and _classes.has(class_id):
 		data = _classes[class_id]
 	player_max_health = float(data.get("health", default_health))
-	player_damage = int(data.get("damage", default_damage))
-	player_speed = float(data.get("speed", default_speed))
 	skill_name = str(data.get("skill", "—"))
 	_apply_equipment()
+	var weapon := weapon_data()
+	player_damage = int(weapon.get("damage", default_damage))
+	player_speed = float(weapon.get("speed", default_speed))
+	weapon_range = float(weapon.get("range", 1.6))
 	if forge_built:
 		player_damage += forge_damage_bonus
 	if infirmary_built:
@@ -884,6 +909,7 @@ func _apply_class_stats() -> void:
 
 func _apply_equipment() -> void:
 	armor_id = "none"
+	weapon_id = "unarmed"
 	armor_damage_taken = 1.0
 	equipment_weight = 0.0
 	var class_gear: Variant = {}
@@ -892,6 +918,7 @@ func _apply_equipment() -> void:
 		class_gear = classes_gear.get(class_id, {})
 	if class_gear is Dictionary:
 		armor_id = str(class_gear.get("armor", "none"))
+		weapon_id = str(class_gear.get("weapon", "unarmed"))
 	var armor_table: Variant = _equipment.get("armor", {})
 	if armor_table is Dictionary and armor_table.has(armor_id) and armor_table[armor_id] is Dictionary:
 		var armor: Dictionary = armor_table[armor_id]

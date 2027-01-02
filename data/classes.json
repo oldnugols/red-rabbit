@@ -2,8 +2,6 @@
   "shield": {
     "title": "Щитоносец",
     "health": 100,
-    "damage": 10,
-    "speed": 4.4,
     "skill": "Блок щитом",
     "attack": "shield",
     "windup": 0.18,
@@ -16,8 +14,6 @@
   "warrior": {
     "title": "Воин",
     "health": 70,
-    "damage": 20,
-    "speed": 5.2,
     "skill": "Двойной удар",
     "attack": "sword",
     "windup": 0.10,
@@ -29,8 +25,6 @@
   "rogue": {
     "title": "Ловкач",
     "health": 50,
-    "damage": 10,
-    "speed": 7.2,
     "skill": "Рывок",
     "attack": "daggers",
     "windup": 0.06,
@@ -53,17 +47,11 @@
   "archer": {
     "title": "Стрелок",
     "health": 50,
-    "damage": 20,
-    "speed": 5.4,
     "skill": "Сокрытие",
     "attack": "crossbow",
     "windup": 0.12,
     "active": 0.08,
     "recovery": 0.18,
-    "bolt_speed": 16.0,
-    "bolt_life": 1.2,
-    "pierce_defense": true,
-    "point_blank_range": 1.8,
     "conceal_time": 3.0,
     "conceal_notice_range": 1.6,
     "knockback_mult": 1.0
