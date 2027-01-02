@@ -1,12 +1,13 @@
 extends "res://scenes/level_base.gd"
 
-const NPC_EXIT := preload("res://entities/npc/npc_exit.tscn")
+const EXIT_DOOR := preload("res://entities/exit_door/exit_door.tscn")
 const ENEMY_SCENE := preload("res://entities/enemy/enemy.tscn")
 const BRUTE_SCENE := preload("res://entities/enemy/enemy_brute.tscn")
 const CHEST_SCENE := preload("res://entities/chest/chest.tscn")
 const MIMIC_SCENE := preload("res://entities/chest/mimic_chest.tscn")
 
 var _cleared_announced: bool = false
+var _exit_door: Node3D
 
 
 func _ready() -> void:
@@ -17,23 +18,55 @@ func _ready() -> void:
 
 
 func _after_world_ready() -> void:
-	var exit_npc := NPC_EXIT.instantiate() as Node3D
-	exit_npc.position = Vector3(0.0, 0.0, 7.5)
-	add_child(exit_npc)
+	_exit_door = EXIT_DOOR.instantiate() as Node3D
+	_exit_door.name = "ExitDoor"
+	_exit_door.position = Vector3(0.0, 0.0, 7.5)
+	add_child(_exit_door)
 	spawn_enemy(Vector3(-3.5, 0.1, -2.0))
 	spawn_enemy(Vector3(3.5, 0.1, -3.5))
 	_spawn_brute(Vector3(0.0, 0.1, -6.5))
 	_spawn_chest(CHEST_SCENE, "LootChest", Vector3(-6.5, 0.0, 1.5))
 	_spawn_chest(MIMIC_SCENE, "MimicChest", Vector3(6.5, 0.0, 1.5))
+	GameManager.grant_return_stone()
 	print("DUNGEON_READY")
 
 
 func _process(_delta: float) -> void:
+	var blocked := _room_has_threat()
+	var door_open := _exit_door != null and _exit_door.has_method("is_open") and bool(_exit_door.is_open())
+	if blocked:
+		if door_open and _exit_door.has_method("close_door"):
+			_exit_door.close_door()
+			_close_exit_choice()
+			if GameManager.notice_text == "Дверь выхода открыта":
+				GameManager.set_notice("")
+		_cleared_announced = false
+		return
 	if _cleared_announced:
 		return
-	if get_tree().get_nodes_in_group("enemies").is_empty():
-		_cleared_announced = true
-		GameManager.set_notice("Уровень зачищен — можно уйти через выход")
+	_cleared_announced = true
+	GameManager.set_notice("Дверь выхода открыта")
+	if _exit_door != null and _exit_door.has_method("open_door"):
+		_exit_door.open_door()
+
+
+func _room_has_threat() -> bool:
+	if not get_tree().get_nodes_in_group("enemies").is_empty():
+		return true
+	var mimic := get_node_or_null("MimicChest")
+	return mimic != null and is_instance_valid(mimic)
+
+
+func _close_exit_choice() -> void:
+	var choice := get_node_or_null("ClearChoice")
+	if choice == null:
+		return
+	choice.queue_free()
+	GameManager.ui_busy = false
+
+
+func is_cleared() -> bool:
+	return _cleared_announced and not _room_has_threat()
 
 
 func spawn_enemy(pos: Vector3) -> void:

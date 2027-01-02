@@ -3,6 +3,8 @@ extends CanvasLayer
 @onready var _health: Label = %HealthLabel
 @onready var _health_bar: ProgressBar = %HealthBar
 @onready var _coins: Label = %CoinsLabel
+@onready var _parts: Label = %PartsLabel
+@onready var _stone: Label = %StoneLabel
 @onready var _class_label: Label = %ClassLabel
 @onready var _skill: Label = %SkillLabel
 @onready var _skill_bar: ProgressBar = %SkillBar
@@ -17,35 +19,73 @@ extends CanvasLayer
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	GameManager.health_changed.connect(_on_health)
-	GameManager.coins_changed.connect(_on_coins)
+	GameManager.crystals_changed.connect(_on_coins)
+	GameManager.parts_changed.connect(_on_parts)
+	GameManager.return_stone_changed.connect(_on_stone)
+	GameManager.return_stone_hold_changed.connect(_on_stone_hold)
 	GameManager.class_changed.connect(_on_class)
 	GameManager.skill_changed.connect(_on_skill)
 	GameManager.roll_changed.connect(_on_roll)
 	GameManager.prompt_changed.connect(_on_prompt)
 	GameManager.god_mode_changed.connect(_on_god)
 	GameManager.notice_changed.connect(_on_notice)
+	GameManager.conceal_changed.connect(_on_conceal)
 	_on_health(GameManager.player_health, GameManager.player_max_health)
-	_on_coins(GameManager.coins)
+	_on_coins(GameManager.crystals)
+	_on_parts()
+	_on_stone(GameManager.has_return_stone)
 	_on_class(GameManager.class_id)
 	_on_skill(GameManager.skill_name, GameManager.skill_cooldown_left)
 	_on_roll(GameManager.roll_cooldown_left, GameManager.ROLL_COOLDOWN)
 	_on_prompt(GameManager.prompt_text)
 	_on_god(GameManager.god_mode)
 	_on_notice(GameManager.notice_text)
-	_controls.text = "WASD — ход   мышь — камера   Tab — захват   колесо — цель   F — действие   ЛКМ — удар   Shift — перекат"
+	_on_conceal(GameManager.concealed)
+	_controls.text = "WASD — ход   мышь — камера   Tab — захват   колесо — цель   F — действие   ЛКМ — удар   Shift — перекат   H — камень возврата"
 	_style_bar(_health_bar, Color(0.82, 0.22, 0.2))
 	_style_bar(_skill_bar, Color(0.9, 0.72, 0.28))
 	_style_bar(_roll_bar, Color(0.35, 0.7, 0.95))
 
 
-func _on_health(current: int, maximum: int) -> void:
-	_health.text = "Здоровье: %d / %d" % [current, maximum]
-	_health_bar.max_value = maxf(float(maximum), 1.0)
-	_health_bar.value = float(current)
+func _on_health(current: float, maximum: float) -> void:
+	_health.text = "Здоровье: %s / %s" % [_format_hp(current), _format_hp(maximum)]
+	_health_bar.max_value = maxf(maximum, 1.0)
+	_health_bar.value = current
+
+
+func _format_hp(value: float) -> String:
+	if is_equal_approx(value, roundf(value)):
+		return str(int(roundf(value)))
+	return "%.1f" % value
 
 
 func _on_coins(amount: int) -> void:
-	_coins.text = "Монеты: %d" % amount
+	_coins.text = "Кристаллы: %d" % amount
+	_on_parts()
+
+
+func _on_parts() -> void:
+	_parts.text = GameManager.parts_summary()
+
+
+func _on_stone(has_stone: bool) -> void:
+	_stone.visible = has_stone
+	if has_stone:
+		_on_stone_hold(GameManager.return_stone_hold, GameManager.RETURN_STONE_HOLD)
+	else:
+		_stone.text = ""
+
+
+func _on_stone_hold(held: float, needed: float) -> void:
+	if not GameManager.has_return_stone:
+		_stone.visible = false
+		_stone.text = ""
+		return
+	_stone.visible = true
+	if held > 0.05:
+		_stone.text = "Камень возврата: %.1f / %.1f" % [held, needed]
+	else:
+		_stone.text = "Камень возврата — H"
 
 
 func _on_class(_class_id: String) -> void:
@@ -62,6 +102,8 @@ func _on_skill(skill_name: String, cooldown_left: float) -> void:
 	else:
 		_skill.text = "Навык: %s — Пробел" % skill_name
 		_skill_bar.value = 1.0
+	if GameManager.concealed:
+		_skill.text += "   Сокрытие"
 
 
 func _on_roll(cooldown_left: float, cooldown_max: float) -> void:
@@ -84,6 +126,10 @@ func _on_god(enabled: bool) -> void:
 
 func _on_notice(text: String) -> void:
 	_notice.text = text
+
+
+func _on_conceal(_active: bool) -> void:
+	_on_skill(GameManager.skill_name, GameManager.skill_cooldown_left)
 
 
 func _style_bar(bar: ProgressBar, fill: Color) -> void:

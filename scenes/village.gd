@@ -14,6 +14,7 @@ func _ready() -> void:
 
 
 func _after_world_ready() -> void:
+	GameManager.take_return_stone()
 	var builder := NPC_BUILDER.instantiate() as Node3D
 	builder.position = Vector3(-4.0, 0.0, 0.0)
 	add_child(builder)

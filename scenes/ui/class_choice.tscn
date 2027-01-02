@@ -41,22 +41,22 @@ horizontal_alignment = 1
 [node name="ShieldButton" type="Button" parent="Panel/Center/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Щитоносец — 8 HP, блок щитом"
+text = "Щитоносец — щит, блок"
 
 [node name="WarriorButton" type="Button" parent="Panel/Center/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Воин — урон 2, мощный удар"
+text = "Воин — меч, двойной удар"
 
 [node name="RogueButton" type="Button" parent="Panel/Center/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Ловкач — скорость, рывок"
+text = "Ловкач — кинжалы, рывок-побег"
 
 [node name="ArcherButton" type="Button" parent="Panel/Center/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Стрелок — выстрел на расстоянии"
+text = "Стрелок — арбалет, сокрытие"
 
 [node name="CloseButton" type="Button" parent="Panel/Center/VBox"]
 unique_name_in_owner = true

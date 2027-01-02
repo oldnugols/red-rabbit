@@ -26,7 +26,7 @@ func prompt_text() -> String:
 				return "Сначала получи татуировку у старейшины"
 			return "F — уйти в подземелье"
 		Role.EXIT:
-			return "F — вернуться в деревню"
+			return "Дверь выхода запечатана"
 		Role.ELDER:
 			if GameManager.has_class():
 				return "Татуировка: %s" % GameManager.class_title()
@@ -44,7 +44,7 @@ func interact(_player: Node) -> void:
 				return
 			GameManager.go_to_dungeon()
 		Role.EXIT:
-			GameManager.return_from_dungeon()
+			GameManager.set_notice("Дверь выхода запечатана, пока комната не зачищена")
 		Role.ELDER:
 			if GameManager.has_class():
 				return

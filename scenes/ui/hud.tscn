@@ -12,7 +12,7 @@ offset_top = 16.0
 offset_right = 320.0
 offset_bottom = 40.0
 theme_override_font_sizes/font_size = 22
-text = "Здоровье: 5 / 5"
+text = "Здоровье: 50 / 50"
 
 [node name="HealthBar" type="ProgressBar" parent="."]
 unique_name_in_owner = true
@@ -20,43 +20,62 @@ offset_left = 16.0
 offset_top = 42.0
 offset_right = 236.0
 offset_bottom = 58.0
-max_value = 5.0
-value = 5.0
+max_value = 50.0
+value = 50.0
 show_percentage = false
 
 [node name="CoinsLabel" type="Label" parent="."]
 unique_name_in_owner = true
 offset_left = 16.0
 offset_top = 64.0
-offset_right = 280.0
+offset_right = 420.0
 offset_bottom = 90.0
 theme_override_font_sizes/font_size = 20
-text = "Монеты: 0"
+text = "Кристаллы: 0"
+
+[node name="PartsLabel" type="Label" parent="."]
+unique_name_in_owner = true
+offset_left = 16.0
+offset_top = 90.0
+offset_right = 620.0
+offset_bottom = 116.0
+theme_override_font_sizes/font_size = 18
+text = "Части: нет"
+
+[node name="StoneLabel" type="Label" parent="."]
+unique_name_in_owner = true
+offset_left = 16.0
+offset_top = 116.0
+offset_right = 420.0
+offset_bottom = 142.0
+theme_override_font_sizes/font_size = 18
+text = "Камень возврата — H"
+visible = false
 
 [node name="ClassLabel" type="Label" parent="."]
 unique_name_in_owner = true
 offset_left = 16.0
-offset_top = 90.0
+offset_top = 142.0
 offset_right = 320.0
-offset_bottom = 116.0
+offset_bottom = 168.0
 theme_override_font_sizes/font_size = 20
 text = "Класс: нет"
 
 [node name="SkillLabel" type="Label" parent="."]
 unique_name_in_owner = true
 offset_left = 16.0
-offset_top = 116.0
+offset_top = 168.0
 offset_right = 420.0
-offset_bottom = 140.0
+offset_bottom = 192.0
 theme_override_font_sizes/font_size = 18
 text = "Навык: —"
 
 [node name="SkillBar" type="ProgressBar" parent="."]
 unique_name_in_owner = true
 offset_left = 16.0
-offset_top = 142.0
+offset_top = 194.0
 offset_right = 236.0
-offset_bottom = 156.0
+offset_bottom = 208.0
 max_value = 1.0
 value = 1.0
 show_percentage = false
@@ -64,18 +83,18 @@ show_percentage = false
 [node name="RollLabel" type="Label" parent="."]
 unique_name_in_owner = true
 offset_left = 16.0
-offset_top = 160.0
+offset_top = 212.0
 offset_right = 280.0
-offset_bottom = 184.0
+offset_bottom = 236.0
 theme_override_font_sizes/font_size = 18
 text = "Перекат — Shift"
 
 [node name="RollBar" type="ProgressBar" parent="."]
 unique_name_in_owner = true
 offset_left = 16.0
-offset_top = 186.0
+offset_top = 238.0
 offset_right = 236.0
-offset_bottom = 200.0
+offset_bottom = 252.0
 max_value = 1.0
 value = 1.0
 show_percentage = false
@@ -83,27 +102,33 @@ show_percentage = false
 [node name="GodLabel" type="Label" parent="."]
 unique_name_in_owner = true
 offset_left = 16.0
-offset_top = 204.0
+offset_top = 256.0
 offset_right = 220.0
-offset_bottom = 228.0
+offset_bottom = 280.0
 theme_override_font_sizes/font_size = 18
 text = "Бессмертие"
 
 [node name="NoticeLabel" type="Label" parent="."]
 unique_name_in_owner = true
-offset_left = 16.0
-offset_top = 228.0
-offset_right = 620.0
-offset_bottom = 252.0
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -280.0
+offset_top = -108.0
+offset_right = 280.0
+offset_bottom = -80.0
 theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
 text = ""
 
 [node name="ControlsLabel" type="Label" parent="."]
 unique_name_in_owner = true
 offset_left = 16.0
-offset_top = 252.0
-offset_right = 980.0
-offset_bottom = 280.0
+offset_top = 304.0
+offset_right = 1100.0
+offset_bottom = 332.0
 theme_override_font_sizes/font_size = 16
 text = "WASD — ход   F — действие   Q/E — камера   ЛКМ — удар   Shift — перекат"
 

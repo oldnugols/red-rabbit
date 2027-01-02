@@ -1,0 +1,77 @@
+{
+  "armor": {
+    "none": {
+      "title": "без брони",
+      "damage_taken": 1.0,
+      "weight": 0
+    },
+    "light": {
+      "title": "лёгкая броня",
+      "damage_taken": 0.75,
+      "weight": 4
+    },
+    "heavy": {
+      "title": "тяжёлая броня",
+      "damage_taken": 0.55,
+      "weight": 8
+    }
+  },
+  "weapons": {
+    "unarmed": {
+      "title": "без оружия",
+      "damage": 10,
+      "speed": 5.5,
+      "range": 1.6
+    },
+    "shield": {
+      "title": "щит",
+      "damage": 10,
+      "speed": 4.4,
+      "range": 1.5
+    },
+    "sword": {
+      "title": "меч",
+      "damage": 20,
+      "speed": 5.2,
+      "range": 1.8
+    },
+    "daggers": {
+      "title": "кинжалы",
+      "damage": 10,
+      "speed": 7.2,
+      "range": 1.35
+    },
+    "crossbow": {
+      "title": "арбалет",
+      "damage": 20,
+      "speed": 5.4,
+      "range": 19.2,
+      "bolt_speed": 16.0,
+      "pierce_defense": true,
+      "point_blank_range": 1.8
+    }
+  },
+  "classes": {
+    "shield": {
+      "armor": "heavy",
+      "weapon": "shield"
+    },
+    "warrior": {
+      "armor": "light",
+      "weapon": "sword"
+    },
+    "rogue": {
+      "armor": "none",
+      "weapon": "daggers"
+    },
+    "archer": {
+      "armor": "none",
+      "weapon": "crossbow"
+    }
+  },
+  "return_stone": {
+    "title": "Камень возврата",
+    "weight": 0,
+    "slot": "return"
+  }
+}

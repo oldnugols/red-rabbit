@@ -27,8 +27,8 @@ speed = 1.5
 detect_range = 11.0
 hit_range = 1.6
 hit_cooldown = 1.2
-hit_damage = 2
-coin_drop = 6
+hit_damage = 20
+crystal_drop = 6
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
@@ -41,7 +41,7 @@ surface_material_override/0 = SubResource("StandardMaterial3D_body")
 
 [node name="Health" type="Node" parent="."]
 script = ExtResource("2")
-max_health = 8
+max_health = 80
 
 [node name="Hurtbox" type="Area3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
